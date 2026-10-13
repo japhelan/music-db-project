@@ -1,8 +1,8 @@
 """
-MusicBrainz 2010s Release Data Collector
+MusicBrainz 2018 Release Data Collector
 ==========================================
 
-Pulls release data for records released in the 2010s (2010-01-01 to 2019-12-31)
+Pulls release data for records released in 2018 (2018-01-01 to 2018-12-31)
 from the MusicBrainz API, using the official musicbrainzngs client library,
 which automatically respects MusicBrainz's 1-request-per-second rate limit.
 
@@ -16,8 +16,8 @@ Before running:
       see note at the bottom of this file).
 
 Output:
-    releases_2010s.jsonl   - one full JSON record per line, one per release
-    releases_2010s.csv     - flattened summary table for quick inspection
+    releases_2018.jsonl   - one full JSON record per line, one per release
+    releases_2018.csv     - flattened summary table for quick inspection
 
 The script is resumable: if interrupted (e.g. overnight run cut short),
 re-running it skips releases already saved in the JSONL file.
@@ -35,7 +35,7 @@ import os
 
 APP_NAME = "DSCI551-CourseProject"
 APP_VERSION = "0.1"
-CONTACT = "your_email@usc.edu"  # <-- replace with your real contact info
+CONTACT = "phelanj@usc.edu"  # <-- replace with your real contact info
 
 musicbrainzngs.set_useragent(APP_NAME, APP_VERSION, CONTACT)
 
@@ -44,13 +44,13 @@ musicbrainzngs.set_useragent(APP_NAME, APP_VERSION, CONTACT)
 # see note at bottom of file).
 GENRE_FILTER = None  # e.g. "rock", "hip hop", "electronic"
 
-DATE_START = "2010-01-01"
-DATE_END = "2019-12-31"
+DATE_START = "2018-01-01"
+DATE_END = "2018-12-31"
 
 PAGE_SIZE = 100  # max page size allowed by the MusicBrainz search API
 MAX_RESULTS = 20000  # safety cap on total releases pulled in one run
-JSONL_PATH = "releases_2010s.jsonl"
-CSV_PATH = "releases_2010s.csv"
+JSONL_PATH = "releases_2018.jsonl"
+CSV_PATH = "releases_2018.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -195,15 +195,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-# ---------------------------------------------------------------------------
-# Note on scope:
-# "All releases from the 2010s" across every genre and country is on the
-# order of hundreds of thousands of releases -- at 1 req/sec (100 per page,
-# so ~1 request per 100 releases) that's still several hours of runtime,
-# and probably far more rows than your project needs (see Section 2 of the
-# project guidelines: you don't need millions of rows for the DB concepts
-# to be meaningful). Setting GENRE_FILTER to one or two genres, or lowering
-# MAX_RESULTS, will keep this to a size you can fetch in under an hour and
-# comfortably reason about in your schema and query design.
-# ---------------------------------------------------------------------------
