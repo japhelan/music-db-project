@@ -49,6 +49,7 @@ DATE_END = "2018-12-31"
 
 PAGE_SIZE = 100  # max page size allowed by the MusicBrainz search API
 MAX_RESULTS = 20000  # safety cap on total releases pulled in one run
+MAX_SEARCH_RESULTS = 500  # MusicBrainz rejects offsets that retrieve >500 results
 JSONL_PATH = "releases_2018.jsonl"
 CSV_PATH = "releases_2018.csv"
 
@@ -157,18 +158,23 @@ def main():
     # First request just to learn the total result count.
     first_page = fetch_page(query, offset=0)
     total_available = first_page.get("release-count", 0)
-    total_to_fetch = min(total_available, MAX_RESULTS)
+    total_to_fetch = min(total_available, MAX_RESULTS, MAX_SEARCH_RESULTS)
     print(
         f"MusicBrainz reports {total_available} matching releases; "
         f"fetching up to {total_to_fetch}"
     )
+    if total_available > total_to_fetch and total_to_fetch == MAX_SEARCH_RESULTS:
+        print(
+            "  [warn] MusicBrainz limits each search query to 500 results; "
+            "use a narrower filter to collect a different subset."
+        )
 
     jsonl_file = open(JSONL_PATH, "a", encoding="utf-8")
     fetched = 0
     offset = 0
 
     while offset < total_to_fetch:
-        page = fetch_page(query, offset)
+        page = first_page if offset == 0 else fetch_page(query, offset)
         releases = page.get("release-list", [])
         if not releases:
             break
