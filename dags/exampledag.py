@@ -10,6 +10,13 @@ from airflow.sdk import dag, task
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MAX_RECORDS = 10
 
+"""
+ETL DAG for processing music releases
+things to do:
+- Implement dump collector functionality to skip raw file extraction
+- add other tables in database 
+"""
+
 
 @dag(
     start_date=datetime(year=2023, month=1, day=1, hour=9, minute=0),
@@ -28,7 +35,7 @@ def music_releases_test_etl():
         split_statements=True,
     )
 
-    @task()  # getting records from file #TODO: add dump collector functionality to skip that step entirely
+    @task()  # getting records from file #TODO : add dump collector functionality to skip that step entirely
     def extract_data() -> list[dict[str, Any]]:
         source_path = PROJECT_ROOT / "data-acquisition" / "raw" / "releases_2018.jsonl"
         records = []
@@ -43,8 +50,10 @@ def music_releases_test_etl():
     @task()
     def transform_data(
         records: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:  # get actual fields
+    ) -> dict[str, Any]:  # get actual fields
         albums = []
+        genre_list = []
+
         for record in records:  # extract/error checking
             musicbrainz_id = record.get("id")
             title = record.get("title")
@@ -77,6 +86,12 @@ def music_releases_test_etl():
                     raise ValueError(
                         f"Unsupported release date {release_date!r} for {musicbrainz_id}"
                     )
+            # genre stuff
+            tag_list = record.get("tag-list", [])
+            for tag in tag_list:
+                genre = tag.get("name")
+                if genre:
+                    genre_list.append(genre)
 
             albums.append(
                 {
@@ -85,10 +100,12 @@ def music_releases_test_etl():
                     "musicbrainz_id": musicbrainz_id,
                 }
             )
-        return albums
+        return {"albums": albums, "genre_list": genre_list}
 
     @task()
-    def load_data(albums: list[dict[str, Any]]) -> None:
+    def load_data(data: dict[str, Any]) -> None:
+        albums = data["albums"]
+        genre_list = data["genre_list"]
         mysql_hook = MySqlHook(mysql_conn_id="db_music")
         sql = """
             INSERT INTO Album (title, release_date, musicbrainz_id)
@@ -106,10 +123,21 @@ def music_releases_test_etl():
                     album["musicbrainz_id"],
                 ),
             )
+        genre_sql = """
+            INSERT INTO Genre (genre_name)
+            VALUES (%s)
+            ON DUPLICATE KEY UPDATE
+                genre_name = VALUES(genre_name)
+        """
+        for genre in genre_list:
+            mysql_hook.run(
+                genre_sql,
+                parameters=(genre,),
+            )
 
     raw_records = extract_data()
-    albums = transform_data(raw_records)
-    load_data(albums)
+    data = transform_data(raw_records)
+    load_data(data)
     create_schema >> raw_records
 
 

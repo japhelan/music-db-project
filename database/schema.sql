@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS Artist (
     FOREIGN KEY (country_id) REFERENCES Country(id)
 );
 
-CREATE TABLE IF NOT EXISTS Album (
+CREATE TABLE IF NOT EXISTS Album (  
     id INT NOT NULL AUTO_INCREMENT,
     title VARCHAR(100) NOT NULL,
     label_id INT,
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS Album_Artist (
 
 );
 
-CREATE TABLE IF NOT EXISTS Genre_Album (
+CREATE TABLE IF NOT EXISTS Genre_Album ( 
     genre_id INT NOT NULL,
     album_id INT NOT NULL,
     is_primary BOOL,
