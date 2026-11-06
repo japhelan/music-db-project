@@ -106,8 +106,12 @@ def flatten_release(release):
         for c in artist_credit
         if isinstance(c, dict) and "artist" in c
     )
-    label_info = release.get("label-info-list") or []
-    label_name = label_info[0].get("label", {}).get("name") if label_info else None
+    # API results use "label-info-list"; database dump records use "label-info".
+    label_info = release.get("label-info-list") or release.get("label-info") or []
+    label_name = (label_info[0].get("label") or {}).get("name") if label_info else None
+    track_count = release.get("medium-track-count") or release.get("track-count")
+    if track_count is None and release.get("media"):
+        track_count = sum(m.get("track-count") or 0 for m in release["media"])
 
     return {
         "mbid": release.get("id"),
@@ -117,7 +121,7 @@ def flatten_release(release):
         "status": release.get("status"),
         "artist_names": artist_names,
         "label": label_name,
-        "track_count": release.get("medium-track-count") or release.get("track-count"),
+        "track_count": track_count,
     }
 
 
