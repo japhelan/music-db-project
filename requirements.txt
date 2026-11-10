@@ -1,3 +1,5 @@
 apache-airflow-providers-mysql
+PyMySQL
+mysqlclient
 pandas
 pyarrow
