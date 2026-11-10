@@ -6,6 +6,7 @@ import tarfile
 import pandas as pd
 from airflow.providers.mysql.hooks.mysql import MySqlHook
 from airflow.sdk import dag, task
+from sqlalchemy import text
 
 # Point to the actual project directory for data files
 PROJECT_ROOT = Path("/Users/jack/Repos/music-db-project")
@@ -54,15 +55,6 @@ def music_releases_test_etl():
         )
         raw_df = raw_df.drop(columns=["artist-credit"])
 
-        """        with source_path.open(encoding="utf-8") as source:
-                    for line in source:
-                        if line.strip():
-                            records.append(json.loads(line))
-                        if len(records) == MAX_RECORDS:
-                            break
-                raw_df = pd.DataFrame(
-                    records
-                )  # just doing this to not break anyhting becuase its not hte focus ^_^"""
         return raw_df
 
     @task()
@@ -96,7 +88,6 @@ def music_releases_test_etl():
         # TODO : album . genre . date . label  . artist
         # actually lowkey don't need any transformations rn what im thinking of is just raw loading nvm get genres
 
-        # splitting genre dict as column into multiple columns (max seen in data is three, some will just be null)
         edited_df = raw_df.copy()
 
         # drop complex nested columns that can't be stored/serialized as-is
@@ -106,11 +97,25 @@ def music_releases_test_etl():
                 "text-representation",
                 "release-group",
                 "release-event-list",
-                "label-info-list",
                 "medium-list",
             ],
             errors="ignore",
         )
+
+        # one row per distinct label (columns match the Label table)
+        label_df = pd.DataFrame(
+            [
+                {
+                    "name": info["label"].get("name"),
+                    "musicbrainz_id": info["label"]["id"],
+                }
+                for infos in edited_df["label-info-list"]
+                if isinstance(infos, list)
+                for info in infos
+                if info.get("label", {}).get("id") and info["label"].get("name")
+            ],
+            columns=["name", "musicbrainz_id"],
+        ).drop_duplicates("musicbrainz_id")
 
         # get entire list of distinct genres
         all_genres = set()
@@ -124,6 +129,10 @@ def music_releases_test_etl():
 
         all_genres = list(all_genres)
 
+        # get entire list of countries for country table
+        all_countries = edited_df["country"].dropna().unique().tolist()
+
+        # get album dataframe with relevant columns for table
         album_df = edited_df[["title", "date", "id"]].copy()
         album_df.columns = ["title", "release_date", "musicbrainz_id"]
 
@@ -131,65 +140,30 @@ def music_releases_test_etl():
             "edited_df": edited_df,
             "genre_list": all_genres,
             "album_df": album_df,
+            "label_df": label_df,
+            "country_list": all_countries,
         }
-
-        """# getting records
-        for _, record in records.iterrows():
-            musicbrainz_id = record.get("id")
-            title = record.get("title")
-            if not isinstance(musicbrainz_id, str) or not musicbrainz_id:
-                raise ValueError("Release is missing its MusicBrainz ID")
-            if not isinstance(title, str) or not title:
-                raise ValueError(f"Release {musicbrainz_id} is missing its title")
-            if len(musicbrainz_id) > 36:
-                raise ValueError(f"MusicBrainz ID is too long: {musicbrainz_id}")
-            if len(title) > 100:
-                raise ValueError(
-                    f"Album title exceeds 100 characters: {musicbrainz_id}"
-                )
-
-            release_date = record.get("date")
-            if release_date is not None and release_date != "":
-                if not isinstance(release_date, str):
-                    raise ValueError(f"Invalid release date for {musicbrainz_id}")
-                if len(release_date) == 10:
-                    release_date = (
-                        datetime.strptime(release_date, "%Y-%m-%d").date().isoformat()
-                    )
-                elif len(release_date) == 7:
-                    datetime.strptime(release_date, "%Y-%m")
-                    release_date = None
-                elif len(release_date) == 4:
-                    datetime.strptime(release_date, "%Y")
-                    release_date = None
-                else:
-                    raise ValueError(
-                        f"Unsupported release date {release_date!r} for {musicbrainz_id}"
-                    )
-
-            tag_list = record.get("tag-list", [])
-            for tag in tag_list:
-                genre = tag.get("name")
-                if genre:
-                    genre_list.append(genre)
-
-            albums.append(
-                {
-                    "title": title,
-                    "release_date": release_date,
-                    "musicbrainz_id": musicbrainz_id,
-                }
-            )
-        return pd.DataFrame(albums)"""
 
     @task()
     def load_data(
-        edited_df: pd.DataFrame, genre_list: list[str], album_df: pd.DataFrame
+        edited_df: pd.DataFrame,
+        genre_list: list[str],
+        album_df: pd.DataFrame,
+        label_df: pd.DataFrame | None = None,
     ) -> None:
-        """Load albums and genres into the database"""
+        """Load albums, labels and genres into the database"""
 
         mysql_hook = MySqlHook(mysql_conn_id="db_music")
         engine = mysql_hook.get_sqlalchemy_engine()
+
+        if label_df is not None and not label_df.empty:
+            label_sql = text("""
+                INSERT INTO Label (name, musicbrainz_id)
+                VALUES (:name, :musicbrainz_id)
+                ON DUPLICATE KEY UPDATE name = VALUES(name)
+                """)
+            with engine.begin() as conn:
+                conn.execute(label_sql, label_df.to_dict("records"))
 
         album_df.to_sql(
             "Album", con=engine, if_exists="append", index=False
@@ -210,7 +184,10 @@ def music_releases_test_etl():
     raw_records = extract_data()
     transformed = transform_data(raw_records)
     load_data(
-        transformed["edited_df"], transformed["genre_list"], transformed["album_df"]
+        transformed["edited_df"],
+        transformed["genre_list"],
+        transformed["album_df"],
+        transformed["label_df"],
     )
 
 
