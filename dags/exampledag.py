@@ -8,8 +8,8 @@ from airflow.providers.mysql.hooks.mysql import MySqlHook
 from airflow.sdk import dag, task
 from sqlalchemy import text
 
-# Point to the actual project directory for data files
-PROJECT_ROOT = Path("/Users/jack/Repos/music-db-project")
+# Resolves to the project root on the host and /usr/local/airflow in the container
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_RECORDS = 10
 
 """
@@ -165,9 +165,21 @@ def music_releases_test_etl():
             with engine.begin() as conn:
                 conn.execute(label_sql, label_df.to_dict("records"))
 
-        album_df.to_sql(
-            "Album", con=engine, if_exists="append", index=False
-        )  # upload albums
+        album_sql = text("""
+            INSERT INTO Album (title, release_date, musicbrainz_id)
+            VALUES (:title, :release_date, :musicbrainz_id)
+            ON DUPLICATE KEY UPDATE
+                title = VALUES(title),
+                release_date = VALUES(release_date)
+            """)
+        album_records = (
+            album_df[["title", "release_date", "musicbrainz_id"]]
+            .astype(object)
+            .where(album_df.notna(), None)
+            .to_dict("records")
+        )
+        with engine.begin() as conn:
+            conn.execute(album_sql, album_records)
 
         genre_sql = """
             INSERT INTO Genre (genre_name)

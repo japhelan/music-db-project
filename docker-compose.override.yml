@@ -11,5 +11,8 @@ services:
       - mysql_data:/var/lib/mysql
     networks:
       - airflow
+  scheduler:
+    volumes:
+      - ./data-acquisition/raw:/usr/local/airflow/data-acquisition/raw:ro
 volumes:
   mysql_data:

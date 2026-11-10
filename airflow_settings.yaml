@@ -15,7 +15,7 @@ airflow:
       conn_password: example
       conn_port: 3306
       conn_extra:
-        example_extra_field: example-value
+        charset: utf8mb4
   pools:
     - pool_name:
       pool_slot:

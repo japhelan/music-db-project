@@ -6,3 +6,11 @@ logs/
 .venv
 airflow.db
 airflow.cfg
+
+data-acquisition/
+venv/
+.pytest_cache
+.DS_Store
+proposal/
+releases_2018.*
+*.tar.xz
