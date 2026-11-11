@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pandas as pd
 import pytest
 from airflow.models import DagBag
@@ -63,6 +64,19 @@ def test_transform_extracts_distinct_genres(dag, raw_df):
     ]
 
 
+def test_transform_handles_numpy_arrays_from_xcom(dag, raw_df):
+    """Airflow's DataFrame XCom round-trip turns list cells into numpy arrays."""
+    for col in ("tag-list", "label-info-list"):
+        raw_df[col] = raw_df[col].apply(
+            lambda v: np.array(v, dtype=object) if isinstance(v, list) else v
+        )
+    transform = dag.get_task("transform_data").python_callable
+    result = transform(raw_df)
+
+    assert sorted(result["genre_list"]) == ["pop", "rock"]
+    assert sorted(result["label_df"]["musicbrainz_id"]) == ["l-1", "l-2"]
+
+
 def test_load_inserts_each_genre_into_genre_table(dag, raw_df, mock_hook_cls):
     transform = dag.get_task("transform_data").python_callable
     load = dag.get_task("load_data").python_callable
@@ -108,7 +122,9 @@ def test_load_upserts_labels(dag, raw_df, mock_hook_cls):
         transformed["label_df"],
     )
 
-    conn = mock_hook_cls.return_value.get_sqlalchemy_engine.return_value.begin.return_value.__enter__.return_value
+    conn = (
+        mock_hook_cls.return_value.get_sqlalchemy_engine.return_value.begin.return_value.__enter__.return_value
+    )
     stmt, rows = conn.execute.call_args.args
     assert "INSERT INTO Label" in str(stmt)
     assert "ON DUPLICATE KEY UPDATE" in str(stmt)

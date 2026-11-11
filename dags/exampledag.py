@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 import tarfile
+import numpy as np
 import pandas as pd
 from airflow.providers.mysql.hooks.mysql import MySqlHook
 from airflow.sdk import dag, task
@@ -11,6 +12,14 @@ from sqlalchemy import text
 # Resolves to the project root on the host and /usr/local/airflow in the container
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_RECORDS = 10
+
+
+def _as_list(value: Any) -> list:
+    """Nested columns come back from XCom as numpy arrays, not lists."""
+    if isinstance(value, (list, np.ndarray)):
+        return list(value)
+    return []
+
 
 """
 ETL DAG for processing music releases
@@ -110,9 +119,9 @@ def music_releases_test_etl():
                     "musicbrainz_id": info["label"]["id"],
                 }
                 for infos in edited_df["label-info-list"]
-                if isinstance(infos, list)
-                for info in infos
-                if info.get("label", {}).get("id") and info["label"].get("name")
+                for info in _as_list(infos)
+                if isinstance(info, dict)
+                if (info.get("label") or {}).get("id") and info["label"].get("name")
             ],
             columns=["name", "musicbrainz_id"],
         ).drop_duplicates("musicbrainz_id")
@@ -120,12 +129,11 @@ def music_releases_test_etl():
         # get entire list of distinct genres
         all_genres = set()
         for tags in edited_df["tag-list"]:
-            if isinstance(tags, list):
-                for tag in tags:
-                    if isinstance(tag, dict):
-                        genre_name = tag.get("name")
-                        if genre_name:
-                            all_genres.add(genre_name)
+            for tag in _as_list(tags):
+                if isinstance(tag, dict):
+                    genre_name = tag.get("name")
+                    if genre_name:
+                        all_genres.add(genre_name)
 
         all_genres = list(all_genres)
 
