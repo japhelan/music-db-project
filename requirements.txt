@@ -1,8 +1,3 @@
-apache-airflow-providers-mysql
-PyMySQL
-mysqlclient
-pandas
-pyarrow
-musicbrainzngs
-pytest
-testcontainers[mysql]
+apache-airflow-providers-mysql>=5.7
+PyMySQL>=1.1
+musicbrainzngs>=0.7

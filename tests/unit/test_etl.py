@@ -123,6 +123,21 @@ def test_extract_records_respects_limit_and_skips_blank_lines(tmp_path):
     assert [record["id"] for record in result] == ["1", "2"]
 
 
+def test_extract_records_skips_invalid_json_lines(tmp_path, caplog):
+    payload = b'{"id":"1","title":"One"}\n{invalid json}\n{"id":"2","title":"Two"}\n'
+    archive_path = tmp_path / "releases.tar.xz"
+
+    with tarfile.open(archive_path, "w:xz") as archive:
+        info = tarfile.TarInfo("releases.jsonl")
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+
+    result = extract_records(archive_path, max_records=2)
+
+    assert [record["id"] for record in result] == ["1", "2"]
+    assert "Skipping invalid JSONL record" in caplog.text
+
+
 def test_transform_normalizes_dimensions_and_relationships(records):
     result = transform_records(records)
 

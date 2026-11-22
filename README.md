@@ -10,7 +10,8 @@ albums, genres, and relationships, and loads them into the database.
 
 - `dags/` - Airflow DAG definitions
 - `include/` - shared ETL Python functions
-- `data-acquisition/` - MusicBrainz collectors and source data
+- `data_acquisition/` - MusicBrainz collectors and source data
+- `notebooks/` - exploratory data notebooks
 - `database/` - MySQL schema and migrations
 - `queries/` - SQL query exercises
 - `tests/` - unit, DAG, and MySQL integration tests
@@ -24,8 +25,9 @@ albums, genres, and relationships, and loads them into the database.
 ### 1. Data Acquisition
 
 ```bash
-python -m pip install -r requirements.txt
-python data-acquisition/musicbrainz_collector.py
+cp .env.example .env
+python -m pip install -r requirements-dev.txt
+python -m data_acquisition.musicbrainz_collector
 ```
 
 ### 2. Database Setup
@@ -37,11 +39,15 @@ Use the same credentials in `docker-compose.override.yml`,
 docker compose up -d mysql
 docker compose exec -T mysql mysql -uroot -pexample music \
   < database/schema.sql
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < database/migrations/001_add_artist_musicbrainz_id.sql
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < database/migrations/002_add_indexes_and_relationship_constraints.sql
 ```
 
 ### 3. Airflow ETL
 
-The `music_releases_test_etl` DAG reads `data-acquisition/raw/release.tar.xz`,
+The `music_releases_test_etl` DAG reads `data_acquisition/raw/release.tar.xz`,
 normalizes up to `MAX_RECORDS`, and loads countries, labels, artists, albums,
 genres, and relationships. Mount the raw data directory into the Airflow
 container and configure the `db_music` MySQL connection before triggering the

@@ -29,7 +29,7 @@ logs/*
 # Generated datasets and archives
 releases_2018.csv
 releases_2018.jsonl
-data-acquisition/raw/
+data_acquisition/raw/
 *.tar.xz
 
 # LaTeX build artifacts

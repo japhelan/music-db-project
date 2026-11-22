@@ -36,7 +36,10 @@ from pathlib import Path
 
 APP_NAME = "DSCI551-CourseProject"
 APP_VERSION = "0.1"
-CONTACT = os.environ.get("MUSICBRAINZ_CONTACT", "phelanj@usc.edu")
+CONTACT = os.environ.get(
+    "MUSICBRAINZ_CONTACT",
+    "https://github.com/japhelan/music-db-project",
+)
 
 musicbrainzngs.set_useragent(APP_NAME, APP_VERSION, CONTACT)
 

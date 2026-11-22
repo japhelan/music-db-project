@@ -2,42 +2,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import create_engine, text
-from testcontainers.community.mysql import MySqlContainer
-
-from airflow.models import DagBag
+from sqlalchemy import text
 from include.etl import transform_records
-
-DAG_ID = "music_releases_test_etl"
-
-
-@pytest.fixture(scope="module")
-def mysql_engine():
-    with MySqlContainer(
-        "mysql:8",
-        dbname="music",
-        dialect="pymysql",
-        username="root",
-        root_password="test",
-        password="test",
-    ) as mysql:
-        url = mysql.get_connection_url()
-        engine = create_engine(url)
-        schema = Path("database/schema.sql").read_text(encoding="utf-8")
-        with engine.begin() as connection:
-            for statement in schema.split(";"):
-                if statement.strip():
-                    connection.execute(text(statement))
-        yield engine
-        engine.dispose()
-
-
-@pytest.fixture(scope="module")
-def dag():
-    dag_bag = DagBag(dag_folder="dags", include_examples=False)
-    assert not dag_bag.import_errors, dag_bag.import_errors
-    return dag_bag.dags[DAG_ID]
-
 
 @pytest.fixture
 def records():
@@ -218,10 +184,11 @@ def test_schema_migration_is_rerunnable(mysql_engine):
                     'idx_genre_album_album_id',
                     'idx_rating_album_id',
                     'idx_library_instance_user_id',
-                    'idx_listening_instance_user_id'
+                    'idx_listening_instance_user_id',
+                    'idx_listening_instance_medium_id'
                   )
             """)).scalar_one()
 
     assert len(bridge_constraints) == 2
     assert all(row.IS_NULLABLE == "NO" for row in bridge_constraints)
-    assert index_count == 6
+    assert index_count == 7

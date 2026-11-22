@@ -22,16 +22,28 @@ import tarfile
 import time
 import urllib.request
 
-from musicbrainz_collector import (
-    APP_NAME,
-    APP_VERSION,
-    CONTACT,
-    DATE_END,
-    DATE_START,
-    JSONL_PATH,
-    load_seen_mbids,
-    write_csv_from_jsonl,
-)
+try:
+    from .musicbrainz_collector import (
+        APP_NAME,
+        APP_VERSION,
+        CONTACT,
+        DATE_END,
+        DATE_START,
+        JSONL_PATH,
+        load_seen_mbids,
+        write_csv_from_jsonl,
+    )
+except ImportError:
+    from musicbrainz_collector import (
+        APP_NAME,
+        APP_VERSION,
+        CONTACT,
+        DATE_END,
+        DATE_START,
+        JSONL_PATH,
+        load_seen_mbids,
+        write_csv_from_jsonl,
+    )
 
 DUMP_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
 RELEASE_MEMBER = "mbdump/release"

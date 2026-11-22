@@ -1,5 +1,3 @@
-USE music;
-
 CREATE TABLE IF NOT EXISTS Country (
     id CHAR(2) NOT NULL,
     name VARCHAR(50) NOT NULL,
@@ -106,10 +104,3 @@ CREATE TABLE IF NOT EXISTS Listening_Instance (
     FOREIGN KEY (album_id) REFERENCES Album(id),
     FOREIGN KEY (medium_id) REFERENCES Medium(id)
 );
-
-CREATE INDEX idx_album_release_date ON Album (release_date);
-CREATE INDEX idx_album_artist_album_id ON Album_Artist (album_id);
-CREATE INDEX idx_genre_album_album_id ON Genre_Album (album_id);
-CREATE INDEX idx_rating_album_id ON Rating (album_id);
-CREATE INDEX idx_library_instance_user_id ON Library_Instance (user_id);
-CREATE INDEX idx_listening_instance_user_id ON Listening_Instance (user_id, listened_at);

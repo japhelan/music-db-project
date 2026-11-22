@@ -1,6 +1,12 @@
 #!/bin/bash
-# Initialize Airflow for the music-db-project
-# Run this script once to set up Airflow with the correct configuration
+set -euo pipefail
+
+# Run once to initialize Airflow. Override credentials through environment variables.
+AIRFLOW_DB_MUSIC_HOST=${AIRFLOW_DB_MUSIC_HOST:-127.0.0.1}
+AIRFLOW_DB_MUSIC_PORT=${AIRFLOW_DB_MUSIC_PORT:-3307}
+AIRFLOW_DB_MUSIC_USER=${AIRFLOW_DB_MUSIC_USER:-root}
+AIRFLOW_DB_MUSIC_PASSWORD=${AIRFLOW_DB_MUSIC_PASSWORD:-example}
+AIRFLOW_DB_MUSIC_DATABASE=${AIRFLOW_DB_MUSIC_DATABASE:-music}
 
 # Set project-specific Airflow home
 export AIRFLOW_HOME=$(pwd)
@@ -12,11 +18,11 @@ echo "Setting up Airflow connections..."
 airflow connections delete db_music 2>/dev/null || true
 airflow connections add db_music \
   --conn-type mysql \
-  --conn-host 127.0.0.1 \
-  --conn-login root \
-  --conn-password example \
-  --conn-schema music \
-  --conn-port 3307 \
+  --conn-host "$AIRFLOW_DB_MUSIC_HOST" \
+  --conn-login "$AIRFLOW_DB_MUSIC_USER" \
+  --conn-password "$AIRFLOW_DB_MUSIC_PASSWORD" \
+  --conn-schema "$AIRFLOW_DB_MUSIC_DATABASE" \
+  --conn-port "$AIRFLOW_DB_MUSIC_PORT" \
   --conn-extra '{"charset": "utf8mb4"}'
 
 echo "✓ Airflow setup complete!"

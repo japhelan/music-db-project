@@ -1,5 +1,6 @@
 from datetime import datetime
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from sqlalchemy import bindparam, text
 from include.etl import extract_records, transform_records
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MAX_RECORDS = 10
+MAX_RECORDS = int(os.getenv("MUSIC_RELEASES_MAX_RECORDS", "10"))
 LOGGER = logging.getLogger(__name__)
 
 
@@ -44,7 +45,7 @@ def music_releases_test_etl():
     @task
     def extract_tar() -> list[dict[str, Any]]:
         """Read and normalize up to MAX_RECORDS from the tar archive."""
-        source_path = PROJECT_ROOT / "data-acquisition" / "raw" / "release.tar.xz"
+        source_path = PROJECT_ROOT / "data_acquisition" / "raw" / "release.tar.xz"
         return extract_records(source_path, MAX_RECORDS)
 
     @task(multiple_outputs=True)

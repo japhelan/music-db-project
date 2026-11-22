@@ -3,16 +3,21 @@ services:
     image: mysql:8
     container_name: music-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: example
-      MYSQL_DATABASE: music
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-example}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-music}
     ports:
-      - "3307:3306"
+      - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     networks:
       - airflow
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-example}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   scheduler:
     volumes:
-      - ./data-acquisition/raw:/usr/local/airflow/data-acquisition/raw:ro
+      - ./data_acquisition/raw:/usr/local/airflow/data_acquisition/raw:ro
 volumes:
   mysql_data:

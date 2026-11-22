@@ -7,7 +7,7 @@ logs/
 airflow.db
 airflow.cfg
 
-data-acquisition/
+data_acquisition/
 venv/
 .pytest_cache
 .DS_Store

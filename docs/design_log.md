@@ -7,7 +7,7 @@ Initial planning of ER diagram; weak key pairs or whatveer they are called betwe
 Major entities:
 
 - Artist
-- Song
+- Song (not implemented in the current physical schema)
 - Album
 - Genre
 - Date (for release date as well as listen date)

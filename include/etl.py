@@ -1,8 +1,11 @@
 import json
+import logging
 import tarfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+LOGGER = logging.getLogger(__name__)
 
 
 def as_list(value: Any) -> list:
@@ -90,7 +93,11 @@ def extract_records(source_path: Path, max_records: int) -> list[dict[str, Any]]
                         if len(records) == max_records:
                             break
                         if line.strip():
-                            raw = json.loads(line.decode("utf-8"))
+                            try:
+                                raw = json.loads(line.decode("utf-8"))
+                            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                                LOGGER.warning("Skipping invalid JSONL record: %s", exc)
+                                continue
                             if isinstance(raw, dict):
                                 records.append(normalize_source_record(raw))
             if len(records) == max_records:
