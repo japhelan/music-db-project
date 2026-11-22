@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS User (
 CREATE TABLE IF NOT EXISTS Artist (
     id INT NOT NULL AUTO_INCREMENT,
     name VARCHAR(100) NOT NULL,
+    musicbrainz_id CHAR(36) UNIQUE,
     dob DATE,
     country_id CHAR(2),
     PRIMARY KEY (id),

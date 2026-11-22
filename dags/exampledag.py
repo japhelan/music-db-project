@@ -1,40 +1,97 @@
 import json
+import tarfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-import tarfile
-import numpy as np
-import pandas as pd
+
 from airflow.providers.mysql.hooks.mysql import MySqlHook
 from airflow.sdk import dag, task
 from sqlalchemy import text
 
-# Resolves to the project root on the host and /usr/local/airflow in the container
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_RECORDS = 10
 
 
 def _as_list(value: Any) -> list:
-    """Nested columns come back from XCom as numpy arrays, not lists."""
-    if isinstance(value, (list, np.ndarray)):
+    if isinstance(value, list):
+        return value
+    if isinstance(value, tuple):
         return list(value)
     return []
 
 
-"""
-ETL DAG for processing music releases
-Assumes the database schema already exists.
+def _normalize_release_date(value: Any) -> str | None:
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value:
+        return None
+    if len(value) == 4 and value.isdigit():
+        return f"{value}-01-01"
+    if (
+        len(value) == 7
+        and value[4] == "-"
+        and value[:4].isdigit()
+        and value[5:].isdigit()
+    ):
+        return f"{value}-01"
+    if len(value) == 10:
+        try:
+            datetime(*(int(part) for part in value.split("-")))
+            return value
+        except (TypeError, ValueError):
+            return None
+    return None
 
-To initialize the schema, run:
-  mysql -h mysql -u root -pexample music < database/schema.sql
 
-things to do:
-- Implement dump collector functionality to skip raw file extraction
-- add other tables in database 
-"""
+def _required_text(value: Any, field: str, max_length: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} is required")
+    value = value.strip()
+    if len(value) > max_length:
+        raise ValueError(f"{field} exceeds {max_length} characters")
+    return value
+
+
+def _normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a source record from JSONL or the MusicBrainz tar archive."""
+    country_name = None
+    for event in _as_list(raw.get("release-event-list")):
+        if not isinstance(event, dict):
+            continue
+        area = event.get("area")
+        if isinstance(area, dict) and area.get("name"):
+            country_name = area["name"]
+            break
+
+    return {
+        "id": raw.get("id"),
+        "title": raw.get("title"),
+        "date": raw.get("date"),
+        "country": raw.get("country"),
+        "country_name": country_name,
+        "artist_credits": [
+            credit
+            for credit in _as_list(raw.get("artist-credit"))
+            if isinstance(credit, dict)
+        ],
+        "labels": [
+            label
+            for info in _as_list(raw.get("label-info-list"))
+            if isinstance(info, dict)
+            for label in [info.get("label")]
+            if isinstance(label, dict) and label.get("id") and label.get("name")
+        ],
+        "genres": [
+            tag["name"]
+            for tag in _as_list(raw.get("tag-list"))
+            if isinstance(tag, dict) and tag.get("name")
+        ],
+    }
 
 
 @dag(
+    dag_id="music_releases_test_etl",
     start_date=datetime(year=2023, month=1, day=1, hour=9, minute=0),
     schedule="@daily",
     catchup=False,
@@ -43,171 +100,283 @@ things to do:
     tags=["music"],
 )
 def music_releases_test_etl():
-    @task()
-    def extract_data() -> pd.DataFrame:
-        """Extract music release records from JSONL file"""
-        source_path = PROJECT_ROOT / "data-acquisition" / "raw" / "releases_2018.jsonl"
-        records = []
-        raw_df = pd.read_json(source_path, lines=True)
-
-        # artist-credit mixes dicts (artists) with str (join phrases), which
-        # Airflow's Arrow-based DataFrame XCom serialization can't handle, so
-        # flatten it before returning.
-        raw_df["artist_names"] = raw_df["artist-credit"].apply(
-            lambda credits: (
-                "; ".join(
-                    c["name"] for c in credits if isinstance(c, dict) and c.get("name")
-                )
-                if isinstance(credits, list)
-                else None
-            )
-        )
-        raw_df = raw_df.drop(columns=["artist-credit"])
-
-        return raw_df
-
-    @task()
-    def extract_tar() -> pd.DataFrame:
-        """Extract music release records from release.tar.xz file (temp)"""
+    @task
+    def extract_tar() -> list[dict[str, Any]]:
+        """Read and normalize up to MAX_RECORDS from the tar archive."""
         source_path = PROJECT_ROOT / "data-acquisition" / "raw" / "release.tar.xz"
         records = []
-
-        # raw_df = pd.read_csv("data_archive.tar.gz", compression="infer") check later
 
         with tarfile.open(source_path, "r:xz") as tar:
             for member in tar.getmembers():
                 if member.isfile():
-                    f = tar.extractfile(member)
-                    if f:
-                        for line in f:
-                            line = line.decode("utf-8")
-                            if line.strip():
-                                records.append(json.loads(line))
+                    file = tar.extractfile(member)
+                    if file:
+                        for line in file:
                             if len(records) == MAX_RECORDS:
                                 break
-        return pd.DataFrame(records)
+                            if line.strip():
+                                raw = json.loads(line.decode("utf-8"))
+                                if not isinstance(raw, dict):
+                                    continue
+                                records.append(_normalize_source_record(raw))
+                if len(records) == MAX_RECORDS:
+                    break
+        return records
 
     @task(multiple_outputs=True)
     def transform_data(
-        raw_df: pd.DataFrame,
-    ) -> dict[str, Any]:
-        """Transform and validate music release data"""
+        records: list[dict[str, Any]],
+    ) -> dict[str, list[dict[str, Any]] | list[str]]:
+        """Validate and normalize entities and relationships."""
         albums = []
-        genre_list = []
-        # TODO : album . genre . date . label  . artist
-        # actually lowkey don't need any transformations rn what im thinking of is just raw loading nvm get genres
+        countries = {}
+        labels = {}
+        artists = {}
+        genres = set()
+        album_artists = {}
+        genre_albums = set()
 
-        edited_df = raw_df.copy()
+        for record in records:
+            album_id = _required_text(record.get("id"), "musicbrainz_id", 36)
+            title = _required_text(record.get("title"), "title", 100)
 
-        # drop complex nested columns that can't be stored/serialized as-is
-        edited_df = edited_df.drop(
-            columns=[
-                "artist-credit-phrase",
-                "text-representation",
-                "release-group",
-                "release-event-list",
-                "medium-list",
-            ],
-            errors="ignore",
-        )
+            country_code = record.get("country")
+            if country_code is not None:
+                country_code = str(country_code).strip()
+                if len(country_code) != 2:
+                    raise ValueError(
+                        f"country code must contain exactly 2 characters: {country_code}"
+                    )
 
-        # one row per distinct label (columns match the Label table)
-        label_df = pd.DataFrame(
-            [
+            if country_code:
+                country_name = record.get("country_name") or country_code
+                country_name = _required_text(country_name, "country name", 50)
+                countries.setdefault(
+                    country_code, {"id": country_code, "name": country_name}
+                )
+
+            label_id = None
+            for label in record["labels"]:
+                label_mb_id = _required_text(
+                    label.get("id"), "label musicbrainz_id", 36
+                )
+                label_name = _required_text(label.get("name"), "label name", 50)
+                labels.setdefault(
+                    label_mb_id,
+                    {"name": label_name, "musicbrainz_id": label_mb_id},
+                )
+                if label_id is None:
+                    label_id = label_mb_id
+
+            albums.append(
                 {
-                    "name": info["label"].get("name"),
-                    "musicbrainz_id": info["label"]["id"],
+                    "title": title,
+                    "release_date": _normalize_release_date(record.get("date")),
+                    "musicbrainz_id": album_id,
+                    "label_musicbrainz_id": label_id,
                 }
-                for infos in edited_df["label-info-list"]
-                for info in _as_list(infos)
-                if isinstance(info, dict)
-                if (info.get("label") or {}).get("id") and info["label"].get("name")
-            ],
-            columns=["name", "musicbrainz_id"],
-        ).drop_duplicates("musicbrainz_id")
-
-        # get entire list of distinct genres
-        all_genres = set()
-        for tags in edited_df["tag-list"]:
-            for tag in _as_list(tags):
-                if isinstance(tag, dict):
-                    genre_name = tag.get("name")
-                    if genre_name:
-                        all_genres.add(genre_name)
-
-        all_genres = list(all_genres)
-
-        # get entire list of countries for country table
-        all_countries = edited_df["country"].dropna().unique().tolist()
-
-        # get album dataframe with relevant columns for table
-        album_df = edited_df[["title", "date", "id"]].copy()
-        album_df.columns = ["title", "release_date", "musicbrainz_id"]
-
-        return {
-            "edited_df": edited_df,
-            "genre_list": all_genres,
-            "album_df": album_df,
-            "label_df": label_df,
-            "country_list": all_countries,
-        }
-
-    @task()
-    def load_data(
-        edited_df: pd.DataFrame,
-        genre_list: list[str],
-        album_df: pd.DataFrame,
-        label_df: pd.DataFrame | None = None,
-    ) -> None:
-        """Load albums, labels and genres into the database"""
-
-        mysql_hook = MySqlHook(mysql_conn_id="db_music")
-        engine = mysql_hook.get_sqlalchemy_engine()
-
-        if label_df is not None and not label_df.empty:
-            label_sql = text("""
-                INSERT INTO Label (name, musicbrainz_id)
-                VALUES (:name, :musicbrainz_id)
-                ON DUPLICATE KEY UPDATE name = VALUES(name)
-                """)
-            with engine.begin() as conn:
-                conn.execute(label_sql, label_df.to_dict("records"))
-
-        album_sql = text("""
-            INSERT INTO Album (title, release_date, musicbrainz_id)
-            VALUES (:title, :release_date, :musicbrainz_id)
-            ON DUPLICATE KEY UPDATE
-                title = VALUES(title),
-                release_date = VALUES(release_date)
-            """)
-        album_records = (
-            album_df[["title", "release_date", "musicbrainz_id"]]
-            .astype(object)
-            .where(album_df.notna(), None)
-            .to_dict("records")
-        )
-        with engine.begin() as conn:
-            conn.execute(album_sql, album_records)
-
-        genre_sql = """
-            INSERT INTO Genre (genre_name)
-            VALUES (%s)
-            ON DUPLICATE KEY UPDATE
-                genre_name = VALUES(genre_name)
-        """
-        for genre in genre_list:
-            mysql_hook.run(
-                genre_sql,
-                parameters=(genre,),
             )
 
-    raw_records = extract_data()
+            for index, credit in enumerate(record["artist_credits"]):
+                artist = credit.get("artist")
+                if not isinstance(artist, dict):
+                    continue
+                artist_mb_id = artist.get("id")
+                artist_name = artist.get("name") or credit.get("name")
+                if not artist_mb_id or not artist_name:
+                    continue
+                artist_mb_id = _required_text(artist_mb_id, "artist musicbrainz_id", 36)
+                artist_name = _required_text(artist_name, "artist name", 100)
+                artists.setdefault(
+                    artist_mb_id,
+                    {
+                        "name": artist_name,
+                        "musicbrainz_id": artist_mb_id,
+                        "country_id": None,
+                    },
+                )
+                album_artists[(artist_mb_id, album_id)] = {
+                    "artist_musicbrainz_id": artist_mb_id,
+                    "album_musicbrainz_id": album_id,
+                    "is_primary": index == 0,
+                }
+
+            for genre_name in record["genres"]:
+                genre_name = _required_text(genre_name, "genre name", 100)
+                genres.add(genre_name)
+                genre_albums.add((genre_name, album_id))
+
+        return {
+            "country_list": [countries[key] for key in sorted(countries)],
+            "label_list": [labels[key] for key in sorted(labels)],
+            "album_list": albums,
+            "artist_list": [artists[key] for key in sorted(artists)],
+            "genre_list": sorted(genres),
+            "album_artist_list": [album_artists[key] for key in sorted(album_artists)],
+            "genre_album_list": [
+                {"genre_name": genre, "album_musicbrainz_id": album}
+                for genre, album in sorted(genre_albums)
+            ],
+        }
+
+    @task
+    def load_data(
+        country_list: list[dict[str, Any]],
+        label_list: list[dict[str, Any]],
+        album_list: list[dict[str, Any]],
+        artist_list: list[dict[str, Any]],
+        genre_list: list[str],
+        album_artist_list: list[dict[str, Any]],
+        genre_album_list: list[dict[str, Any]],
+    ) -> None:
+        """Load all dimensions and relationships atomically."""
+        hook = MySqlHook(mysql_conn_id="db_music")
+        engine = hook.get_sqlalchemy_engine()
+
+        with engine.begin() as conn:
+            if country_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO Country (id, name)
+                        VALUES (:id, :name)
+                        ON DUPLICATE KEY UPDATE name = VALUES(name)
+                    """),
+                    country_list,
+                )
+
+            if label_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO Label (name, musicbrainz_id)
+                        VALUES (:name, :musicbrainz_id)
+                        ON DUPLICATE KEY UPDATE name = VALUES(name)
+                    """),
+                    label_list,
+                )
+
+            if artist_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO Artist (name, musicbrainz_id, country_id)
+                        VALUES (:name, :musicbrainz_id, :country_id)
+                        ON DUPLICATE KEY UPDATE
+                            name = VALUES(name),
+                            country_id = VALUES(country_id)
+                    """),
+                    artist_list,
+                )
+
+            if genre_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO Genre (genre_name)
+                        VALUES (:genre_name)
+                        ON DUPLICATE KEY UPDATE genre_name = VALUES(genre_name)
+                    """),
+                    [{"genre_name": genre} for genre in genre_list],
+                )
+
+            label_ids = {}
+            if label_list:
+                label_ids = {
+                    row._mapping["musicbrainz_id"]: row._mapping["id"]
+                    for row in conn.execute(
+                        text("SELECT id, musicbrainz_id FROM Label")
+                    )
+                }
+
+            album_rows = [
+                {
+                    "title": album["title"],
+                    "release_date": album["release_date"],
+                    "musicbrainz_id": album["musicbrainz_id"],
+                    "label_id": label_ids.get(album["label_musicbrainz_id"]),
+                }
+                for album in album_list
+            ]
+            if album_rows:
+                conn.execute(
+                    text("""
+                        INSERT INTO Album (title, release_date, musicbrainz_id, label_id)
+                        VALUES (:title, :release_date, :musicbrainz_id, :label_id)
+                        ON DUPLICATE KEY UPDATE
+                            title = VALUES(title),
+                            release_date = VALUES(release_date),
+                            label_id = VALUES(label_id)
+                    """),
+                    album_rows,
+                )
+
+            artist_ids = {}
+            album_ids = {}
+            if artist_list:
+                artist_ids = {
+                    row._mapping["musicbrainz_id"]: row._mapping["id"]
+                    for row in conn.execute(
+                        text("SELECT id, musicbrainz_id FROM Artist")
+                    )
+                }
+            if album_list:
+                album_ids = {
+                    row._mapping["musicbrainz_id"]: row._mapping["id"]
+                    for row in conn.execute(
+                        text("SELECT id, musicbrainz_id FROM Album")
+                    )
+                }
+
+            if album_artist_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO Album_Artist
+                            (artist_id, album_id, is_primary)
+                        VALUES (:artist_id, :album_id, :is_primary)
+                        ON DUPLICATE KEY UPDATE is_primary = VALUES(is_primary)
+                    """),
+                    [
+                        {
+                            "artist_id": artist_ids.get(item["artist_musicbrainz_id"]),
+                            "album_id": album_ids.get(item["album_musicbrainz_id"]),
+                            "is_primary": item["is_primary"],
+                        }
+                        for item in album_artist_list
+                        if artist_ids.get(item["artist_musicbrainz_id"]) is not None
+                        and album_ids.get(item["album_musicbrainz_id"]) is not None
+                    ],
+                )
+
+            if genre_album_list:
+                genre_ids = {
+                    row._mapping["genre_name"]: row._mapping["id"]
+                    for row in conn.execute(text("SELECT id, genre_name FROM Genre"))
+                }
+                conn.execute(
+                    text("""
+                        INSERT INTO Genre_Album
+                            (genre_id, album_id, is_primary)
+                        VALUES (:genre_id, :album_id, false)
+                        ON DUPLICATE KEY UPDATE genre_id = VALUES(genre_id)
+                    """),
+                    [
+                        {
+                            "genre_id": genre_ids.get(item["genre_name"]),
+                            "album_id": album_ids.get(item["album_musicbrainz_id"]),
+                        }
+                        for item in genre_album_list
+                        if genre_ids.get(item["genre_name"]) is not None
+                        and album_ids.get(item["album_musicbrainz_id"]) is not None
+                    ],
+                )
+
+    raw_records = extract_tar()
     transformed = transform_data(raw_records)
     load_data(
-        transformed["edited_df"],
+        transformed["country_list"],
+        transformed["label_list"],
+        transformed["album_list"],
+        transformed["artist_list"],
         transformed["genre_list"],
-        transformed["album_df"],
-        transformed["label_df"],
+        transformed["album_artist_list"],
+        transformed["genre_album_list"],
     )
 
 

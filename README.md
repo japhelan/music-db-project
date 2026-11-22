@@ -19,21 +19,30 @@ One paragraph: application domain, problem, data source(s).
 
 ### 2. Database Setup
 
-    mysql -u <user></user> -p < database/schema.sql
-    python data-cleaning/transform_and_load.py
+    docker compose up -d mysql
+    mysql -h 127.0.0.1 -P 3307 -u root -pexample music < database/schema.sql
+    mysql -h 127.0.0.1 -P 3307 -u root -pexample music < database/migrations/001_add_artist_musicbrainz_id.sql
 
-### 3. Running the Query Workload
+### 3. Airflow ETL
+
+The `music_releases_test_etl` DAG streams
+`data-acquisition/raw/release.tar.xz`, normalizes up to `MAX_RECORDS`, and
+loads countries, labels, artists, albums, genres, and their relationships.
+It is safe to run repeatedly. Mount the raw data directory into the scheduler
+and configure the `db_music` MySQL Airflow connection before triggering the DAG.
+
+### 4. Running the Query Workload
 
     mysql -u <user></user> -p <dbname></dbname> < queries/workload_queries.sql
 
-### 4. Interface
+### 5. Interface
 
     streamlit run interface/app.py
 
 ## Data Source
 
 - Source: MusicBrainz API
-- Docs: <https://musicbrainz.org/doc/MusicBrainz_API>
+- Docs: [https://musicbrainz.org/doc/MusicBrainz_API](https://musicbrainz.org/doc/MusicBrainz_API)
 - Scope: [genres/date range/etc.]
 
 ## Notes
