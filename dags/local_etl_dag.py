@@ -160,13 +160,17 @@ def music_releases_test_etl():
                     if artist_id is None or album_id is None:
                         skipped += 1
                         continue
-                    rows.append({
-                        "artist_id": artist_id,
-                        "album_id": album_id,
-                        "is_primary": item["is_primary"],
-                    })
+                    rows.append(
+                        {
+                            "artist_id": artist_id,
+                            "album_id": album_id,
+                            "is_primary": item["is_primary"],
+                        }
+                    )
                 if skipped:
-                    LOGGER.warning("Skipped %d unresolved Album_Artist relationships", skipped)
+                    LOGGER.warning(
+                        "Skipped %d unresolved Album_Artist relationships", skipped
+                    )
                 if rows:
                     conn.execute(
                         text("""
@@ -188,12 +192,16 @@ def music_releases_test_etl():
                     if genre_id is None or album_id is None:
                         skipped += 1
                         continue
-                    rows.append({
-                        "genre_id": genre_id,
-                        "album_id": album_id,
-                    })
+                    rows.append(
+                        {
+                            "genre_id": genre_id,
+                            "album_id": album_id,
+                        }
+                    )
                 if skipped:
-                    LOGGER.warning("Skipped %d unresolved Genre_Album relationships", skipped)
+                    LOGGER.warning(
+                        "Skipped %d unresolved Genre_Album relationships", skipped
+                    )
                 if rows:
                     conn.execute(
                         text("""

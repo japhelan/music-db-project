@@ -19,5 +19,7 @@ services:
   scheduler:
     volumes:
       - ./data_acquisition/raw:/usr/local/airflow/data_acquisition/raw:ro
+      - ./data_acquisition/staging:/usr/local/airflow/data_acquisition/staging
+      - ./data_acquisition/audit:/usr/local/airflow/data_acquisition/audit
 volumes:
   mysql_data:

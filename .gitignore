@@ -30,6 +30,8 @@ logs/*
 releases_2018.csv
 releases_2018.jsonl
 data_acquisition/raw/
+data_acquisition/staging/
+data_acquisition/audit/
 *.tar.xz
 
 # LaTeX build artifacts
