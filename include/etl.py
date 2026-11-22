@@ -21,23 +21,15 @@ def normalize_release_date(value: Any) -> str | None:
         return None
     if len(value) == 4 and value.isdigit():
         return f"{value}-01-01"
-    if (
-        len(value) == 7
-        and value[4] == "-"
-        and value[:4].isdigit()
-        and value[5:].isdigit()
-    ):
-        year, month = (int(part) for part in value.split("-"))
+    if len(value) == 7:
         try:
-            datetime(year, month, 1)
-            return f"{value}-01"
-        except (TypeError, ValueError):
+            return datetime.strptime(value, "%Y-%m").strftime("%Y-%m-01")
+        except ValueError:
             return None
     if len(value) == 10:
         try:
-            datetime(*(int(part) for part in value.split("-")))
-            return value
-        except (TypeError, ValueError):
+            return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
             return None
     return None
 
@@ -90,7 +82,7 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
 def extract_records(source_path: Path, max_records: int) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     with tarfile.open(source_path, "r:xz") as tar:
-        for member in tar.getmembers():
+        for member in tar:
             if member.isfile():
                 file = tar.extractfile(member)
                 if file:

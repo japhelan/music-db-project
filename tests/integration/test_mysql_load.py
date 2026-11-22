@@ -8,7 +8,6 @@ from testcontainers.community.mysql import MySqlContainer
 from airflow.models import DagBag
 from include.etl import transform_records
 
-
 DAG_ID = "music_releases_test_etl"
 
 
@@ -68,7 +67,9 @@ def call_load_tasks(dag, mysql_engine, result):
     load_albums = dag.get_task("load_albums").python_callable
     load_relationships = dag.get_task("load_relationships").python_callable
 
-    with patch.dict(load_dimensions.__globals__, {"MySqlHook": lambda mysql_conn_id: Hook()}):
+    with patch.dict(
+        load_dimensions.__globals__, {"MySqlHook": lambda mysql_conn_id: Hook()}
+    ):
         load_dimensions(
             result["country_list"],
             result["label_list"],
@@ -76,8 +77,10 @@ def call_load_tasks(dag, mysql_engine, result):
             result["genre_list"],
         )
 
-    with patch.dict(load_albums.__globals__, {"MySqlHook": lambda mysql_conn_id: Hook()}):
-        load_albums(result["album_list"], result["label_list"])
+    with patch.dict(
+        load_albums.__globals__, {"MySqlHook": lambda mysql_conn_id: Hook()}
+    ):
+        load_albums(result["album_list"])
 
     with patch.dict(
         load_relationships.__globals__,
@@ -86,8 +89,6 @@ def call_load_tasks(dag, mysql_engine, result):
         load_relationships(
             result["album_artist_list"],
             result["genre_album_list"],
-            result["artist_list"],
-            result["album_list"],
         )
 
 
@@ -101,8 +102,14 @@ def test_load_is_idempotent_and_resolves_foreign_keys(dag, mysql_engine, records
     with mysql_engine.connect() as connection:
         assert connection.execute(text("SELECT COUNT(*) FROM Album")).scalar_one() == 1
         assert connection.execute(text("SELECT COUNT(*) FROM Artist")).scalar_one() == 2
-        assert connection.execute(text("SELECT COUNT(*) FROM Album_Artist")).scalar_one() == 2
-        assert connection.execute(text("SELECT COUNT(*) FROM Genre_Album")).scalar_one() == 2
+        assert (
+            connection.execute(text("SELECT COUNT(*) FROM Album_Artist")).scalar_one()
+            == 2
+        )
+        assert (
+            connection.execute(text("SELECT COUNT(*) FROM Genre_Album")).scalar_one()
+            == 2
+        )
 
         album_label = connection.execute(
             text("""
@@ -161,24 +168,60 @@ def test_artist_migration_is_rerunnable(mysql_engine):
                     connection.execute(text(statement))
 
     with mysql_engine.connect() as connection:
-        column_count = connection.execute(
-            text("""
-                SELECT COUNT(*)
+        column_count = connection.execute(text("""
+            SELECT COUNT(*)
                 FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE()
                   AND TABLE_NAME = 'Artist'
                   AND COLUMN_NAME = 'musicbrainz_id'
-            """)
-        ).scalar_one()
-        index_count = connection.execute(
-            text("""
-                SELECT COUNT(*)
+            """)).scalar_one()
+        index_count = connection.execute(text("""
+                SELECT COUNT(DISTINCT INDEX_NAME)
                 FROM information_schema.STATISTICS
                 WHERE TABLE_SCHEMA = DATABASE()
                   AND TABLE_NAME = 'Artist'
                   AND INDEX_NAME = 'uq_artist_musicbrainz_id'
-            """)
-        ).scalar_one()
+            """)).scalar_one()
 
     assert column_count == 1
     assert index_count == 1
+
+
+@pytest.mark.integration
+def test_schema_migration_is_rerunnable(mysql_engine):
+    migration = Path(
+        "database/migrations/002_add_indexes_and_relationship_constraints.sql"
+    )
+    sql = migration.read_text(encoding="utf-8")
+
+    for _ in range(2):
+        with mysql_engine.begin() as connection:
+            for statement in sql.split(";"):
+                if statement.strip():
+                    connection.execute(text(statement))
+
+    with mysql_engine.connect() as connection:
+        bridge_constraints = connection.execute(text("""
+                SELECT TABLE_NAME, COLUMN_NAME, IS_NULLABLE, COLUMN_DEFAULT
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME IN ('Album_Artist', 'Genre_Album')
+                  AND COLUMN_NAME = 'is_primary'
+            """)).all()
+        index_count = connection.execute(text("""
+                SELECT COUNT(DISTINCT INDEX_NAME)
+                FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND INDEX_NAME IN (
+                    'idx_album_release_date',
+                    'idx_album_artist_album_id',
+                    'idx_genre_album_album_id',
+                    'idx_rating_album_id',
+                    'idx_library_instance_user_id',
+                    'idx_listening_instance_user_id'
+                  )
+            """)).scalar_one()
+
+    assert len(bridge_constraints) == 2
+    assert all(row.IS_NULLABLE == "NO" for row in bridge_constraints)
+    assert index_count == 6
