@@ -36,7 +36,20 @@ and configure the `db_music` MySQL Airflow connection before triggering the DAG.
 
     mysql -u <user></user> -p <dbname></dbname> < queries/workload_queries.sql
 
-### 5. Interface
+### 5. Tests
+
+Unit and DAG tests do not require Docker or a database:
+
+    pytest -m "not integration"
+
+MySQL integration tests start an isolated container and exercise the real load
+SQL, including idempotency and transaction rollback:
+
+    pytest -m integration
+
+Docker must be running for integration tests.
+
+### 6. Interface
 
     streamlit run interface/app.py
 

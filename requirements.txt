@@ -3,3 +3,5 @@ PyMySQL
 mysqlclient
 pandas
 pyarrow
+pytest
+testcontainers[mysql]
