@@ -28,6 +28,7 @@ One paragraph: application domain, problem, data source(s).
 The `music_releases_test_etl` DAG streams
 `data-acquisition/raw/release.tar.xz`, normalizes up to `MAX_RECORDS`, and
 loads countries, labels, artists, albums, genres, and their relationships.
+The load is split into dimension, album, relationship, and verification tasks.
 It is safe to run repeatedly. Mount the raw data directory into the scheduler
 and configure the `db_music` MySQL Airflow connection before triggering the DAG.
 

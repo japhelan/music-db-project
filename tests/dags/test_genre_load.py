@@ -59,7 +59,7 @@ def records():
 
 @pytest.fixture
 def mock_hook_cls(dag):
-    load = dag.get_task("load_data").python_callable
+    load = dag.get_task("load_dimensions").python_callable
     with patch.dict(load.__globals__, {"MySqlHook": MagicMock()}):
         yield load.__globals__["MySqlHook"]
 
@@ -141,22 +141,30 @@ def test_transform_rejects_invalid_country_code(dag, records):
         transform(records)
 
 
-def test_load_batches_and_resolves_foreign_keys(dag, records, mock_hook_cls):
+def test_load_tasks_are_split_and_resolve_foreign_keys(dag, records, mock_hook_cls):
     transform = dag.get_task("transform_data").python_callable
-    load = dag.get_task("load_data").python_callable
+    load_dimensions = dag.get_task("load_dimensions").python_callable
+    load_albums = dag.get_task("load_albums").python_callable
+    load_relationships = dag.get_task("load_relationships").python_callable
     result = transform(records)
 
-    load(
+    load_dimensions(
         result["country_list"],
         result["label_list"],
-        result["album_list"],
         result["artist_list"],
         result["genre_list"],
+    )
+    load_albums(
+        result["album_list"],
+        result["label_list"],
+    )
+    load_relationships(
         result["album_artist_list"],
         result["genre_album_list"],
+        result["artist_list"],
+        result["album_list"],
     )
 
-    mock_hook_cls.assert_called_once_with(mysql_conn_id="db_music")
     conn = (
         mock_hook_cls.return_value.get_sqlalchemy_engine.return_value.begin.return_value.__enter__.return_value
     )
@@ -165,25 +173,37 @@ def test_load_batches_and_resolves_foreign_keys(dag, records, mock_hook_cls):
     assert any("INSERT INTO Album" in statement for statement in statements)
     assert any("INSERT INTO Album_Artist" in statement for statement in statements)
     assert any("INSERT INTO Genre_Album" in statement for statement in statements)
+    assert dag.get_task("load_albums").upstream_task_ids >= {"load_dimensions"}
+    assert dag.get_task("load_relationships").upstream_task_ids >= {"load_albums"}
+    assert dag.get_task("verify_load").upstream_task_ids >= {"load_relationships"}
 
 
-def test_load_is_atomic(dag, records, mock_hook_cls):
+def test_each_load_task_is_atomic(dag, records, mock_hook_cls):
     transform = dag.get_task("transform_data").python_callable
-    load = dag.get_task("load_data").python_callable
+    load_dimensions = dag.get_task("load_dimensions").python_callable
+    load_albums = dag.get_task("load_albums").python_callable
+    load_relationships = dag.get_task("load_relationships").python_callable
     result = transform(records)
     engine = mock_hook_cls.return_value.get_sqlalchemy_engine.return_value
 
-    load(
+    load_dimensions(
         result["country_list"],
         result["label_list"],
-        result["album_list"],
         result["artist_list"],
         result["genre_list"],
+    )
+    load_albums(
+        result["album_list"],
+        result["label_list"],
+    )
+    load_relationships(
         result["album_artist_list"],
         result["genre_album_list"],
+        result["artist_list"],
+        result["album_list"],
     )
 
-    engine.begin.assert_called_once()
+    assert engine.begin.call_count == 3
 
 
 def test_artist_migration_is_idempotent():

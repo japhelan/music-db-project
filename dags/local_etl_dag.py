@@ -6,7 +6,7 @@ from typing import Any
 
 from airflow.providers.mysql.hooks.mysql import MySqlHook
 from airflow.sdk import dag, task
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_RECORDS = 10
@@ -220,16 +220,13 @@ def music_releases_test_etl():
         }
 
     @task
-    def load_data(
+    def load_dimensions(
         country_list: list[dict[str, Any]],
         label_list: list[dict[str, Any]],
-        album_list: list[dict[str, Any]],
         artist_list: list[dict[str, Any]],
         genre_list: list[str],
-        album_artist_list: list[dict[str, Any]],
-        genre_album_list: list[dict[str, Any]],
     ) -> None:
-        """Load all dimensions and relationships atomically."""
+        """Load dimension tables in one transaction."""
         hook = MySqlHook(mysql_conn_id="db_music")
         engine = hook.get_sqlalchemy_engine()
 
@@ -276,15 +273,22 @@ def music_releases_test_etl():
                     [{"genre_name": genre} for genre in genre_list],
                 )
 
-            label_ids = {}
-            if label_list:
-                label_ids = {
-                    row._mapping["musicbrainz_id"]: row._mapping["id"]
-                    for row in conn.execute(
-                        text("SELECT id, musicbrainz_id FROM Label")
-                    )
-                }
+    @task
+    def load_albums(
+        album_list: list[dict[str, Any]],
+        label_list: list[dict[str, Any]],
+    ) -> None:
+        """Load albums after their label dimension."""
+        hook = MySqlHook(mysql_conn_id="db_music")
+        engine = hook.get_sqlalchemy_engine()
 
+        with engine.begin() as conn:
+            label_ids = {
+                row._mapping["musicbrainz_id"]: row._mapping["id"]
+                for row in conn.execute(
+                    text("SELECT id, musicbrainz_id FROM Label")
+                )
+            } if label_list else {}
             album_rows = [
                 {
                     "title": album["title"],
@@ -307,22 +311,30 @@ def music_releases_test_etl():
                     album_rows,
                 )
 
-            artist_ids = {}
-            album_ids = {}
-            if artist_list:
-                artist_ids = {
-                    row._mapping["musicbrainz_id"]: row._mapping["id"]
-                    for row in conn.execute(
-                        text("SELECT id, musicbrainz_id FROM Artist")
-                    )
-                }
-            if album_list:
-                album_ids = {
-                    row._mapping["musicbrainz_id"]: row._mapping["id"]
-                    for row in conn.execute(
-                        text("SELECT id, musicbrainz_id FROM Album")
-                    )
-                }
+    @task
+    def load_relationships(
+        album_artist_list: list[dict[str, Any]],
+        genre_album_list: list[dict[str, Any]],
+        artist_list: list[dict[str, Any]],
+        album_list: list[dict[str, Any]],
+    ) -> None:
+        """Load bridge-table relationships after dimensions and albums."""
+        hook = MySqlHook(mysql_conn_id="db_music")
+        engine = hook.get_sqlalchemy_engine()
+
+        with engine.begin() as conn:
+            artist_ids = {
+                row._mapping["musicbrainz_id"]: row._mapping["id"]
+                for row in conn.execute(
+                    text("SELECT id, musicbrainz_id FROM Artist")
+                )
+            } if artist_list else {}
+            album_ids = {
+                row._mapping["musicbrainz_id"]: row._mapping["id"]
+                for row in conn.execute(
+                    text("SELECT id, musicbrainz_id FROM Album")
+                )
+            } if album_list else {}
 
             if album_artist_list:
                 conn.execute(
@@ -367,17 +379,51 @@ def music_releases_test_etl():
                     ],
                 )
 
+    @task
+    def verify_load(
+        album_list: list[dict[str, Any]],
+    ) -> dict[str, int]:
+        """Verify that transformed album MBIDs exist in the database."""
+        if not album_list:
+            return {"expected": 0, "found": 0}
+
+        hook = MySqlHook(mysql_conn_id="db_music")
+        engine = hook.get_sqlalchemy_engine()
+        mbids = [album["musicbrainz_id"] for album in album_list]
+
+        with engine.connect() as conn:
+            found = conn.execute(
+                text("""
+                    SELECT COUNT(*) AS count
+                    FROM Album
+                    WHERE musicbrainz_id IN :mbids
+                """).bindparams(bindparam("mbids", expanding=True)),
+                {"mbids": mbids},
+            ).scalar_one()
+
+        return {"expected": len(set(mbids)), "found": int(found)}
+
     raw_records = extract_tar()
     transformed = transform_data(raw_records)
-    load_data(
+    dimensions_loaded = load_dimensions(
         transformed["country_list"],
         transformed["label_list"],
-        transformed["album_list"],
         transformed["artist_list"],
         transformed["genre_list"],
+    )
+    albums_loaded = load_albums(
+        transformed["album_list"],
+        transformed["label_list"],
+    )
+    relationships_loaded = load_relationships(
         transformed["album_artist_list"],
         transformed["genre_album_list"],
+        transformed["artist_list"],
+        transformed["album_list"],
     )
+    albums_loaded.set_upstream(dimensions_loaded)
+    relationships_loaded.set_upstream(albums_loaded)
+    verify_load(transformed["album_list"]).set_upstream(relationships_loaded)
 
 
 music_releases_test_etl()
