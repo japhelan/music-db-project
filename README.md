@@ -1,65 +1,80 @@
-# [music-db-project]— DSCI 551 Fall 2026
-
-todo
+# music-db-project - DSCI 551 Fall 2026
 
 ## Overview
 
-One paragraph: application domain, problem, data source(s).
+This project builds a MySQL music database from MusicBrainz release data.
+Airflow extracts release records, normalizes artists, labels, countries,
+albums, genres, and relationships, and loads them into the database.
 
 ## Repository Structure
 
-(brief description of each folder above)
+- `dags/` - Airflow DAG definitions
+- `include/` - shared ETL Python functions
+- `data-acquisition/` - MusicBrainz collectors and source data
+- `database/` - MySQL schema and migrations
+- `queries/` - SQL query exercises
+- `tests/` - unit, DAG, and MySQL integration tests
+- `docs/` - project design notes
+- `proposal/` - course proposal sources and PDF
+- `interface/`, `nosql/`, `physical-design/`, `report/`, `plugins/`, and `logs/` -
+  reserved project directories
 
 ## Reproducing This Project
 
 ### 1. Data Acquisition
 
-    pip install -r data-acquisition/requirements.txt
-    python data-acquisition/musicbrainz_2010s_collector.py
+```bash
+python -m pip install -r requirements.txt
+python data-acquisition/musicbrainz_collector.py
+```
 
 ### 2. Database Setup
 
-    docker compose up -d mysql
-    mysql -h 127.0.0.1 -P 3307 -u root -pexample music < database/schema.sql
-    mysql -h 127.0.0.1 -P 3307 -u root -pexample music < database/migrations/001_add_artist_musicbrainz_id.sql
+Use the same credentials in `docker-compose.override.yml`,
+`airflow_settings.yaml`, and `init_airflow.sh`.
+
+```bash
+docker compose up -d mysql
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < database/schema.sql
+```
 
 ### 3. Airflow ETL
 
-The `music_releases_test_etl` DAG streams
-`data-acquisition/raw/release.tar.xz`, normalizes up to `MAX_RECORDS`, and
-loads countries, labels, artists, albums, genres, and their relationships.
-The load is split into dimension, album, relationship, and verification tasks.
-It is safe to run repeatedly. Mount the raw data directory into the scheduler
-and configure the `db_music` MySQL Airflow connection before triggering the DAG.
+The `music_releases_test_etl` DAG reads `data-acquisition/raw/release.tar.xz`,
+normalizes up to `MAX_RECORDS`, and loads countries, labels, artists, albums,
+genres, and relationships. Mount the raw data directory into the Airflow
+container and configure the `db_music` MySQL connection before triggering the
+DAG.
 
 ### 4. Running the Query Workload
 
-    mysql -u <user></user> -p <dbname></dbname> < queries/workload_queries.sql
+```bash
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < queries/test_basics.sql
+```
 
 ### 5. Tests
 
 Unit and DAG tests do not require Docker or a database:
 
-    pytest -m "not integration"
+```bash
+pytest -m "not integration"
+```
 
-MySQL integration tests start an isolated container and exercise the real load
-SQL, including idempotency and transaction rollback:
+MySQL integration tests start an isolated container:
 
-    pytest -m integration
+```bash
+pytest -m integration
+```
 
 Docker must be running for integration tests.
 
-### 6. Interface
-
-    streamlit run interface/app.py
-
 ## Data Source
 
-- Source: MusicBrainz API
-- Docs: [https://musicbrainz.org/doc/MusicBrainz_API](https://musicbrainz.org/doc/MusicBrainz_API)
-- Scope: [genres/date range/etc.]
+- Source: [MusicBrainz](https://musicbrainz.org/)
+- API documentation: [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API)
 
 ## Notes
 
-Any environment quirks, credentials setup (never commit real passwords —
-use a `.env.example` file), known limitations.
+Never commit real passwords. Use `.env.example` as a template for local setup.

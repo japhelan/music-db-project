@@ -1,7 +1,7 @@
 *.aux
 *.fdb_latexmk
 *.fls
-*.out
 *.pdf
+*.out
 *.synctex.gz
-*.tex
+*.log

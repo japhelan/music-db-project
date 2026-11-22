@@ -3,5 +3,6 @@ PyMySQL
 mysqlclient
 pandas
 pyarrow
+musicbrainzngs
 pytest
 testcontainers[mysql]

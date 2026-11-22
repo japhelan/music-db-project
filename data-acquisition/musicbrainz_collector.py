@@ -28,6 +28,7 @@ import json
 import csv
 import time
 import os
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -35,7 +36,7 @@ import os
 
 APP_NAME = "DSCI551-CourseProject"
 APP_VERSION = "0.1"
-CONTACT = "phelanj@usc.edu"  # <-- replace with your real contact info
+CONTACT = os.environ.get("MUSICBRAINZ_CONTACT", "phelanj@usc.edu")
 
 musicbrainzngs.set_useragent(APP_NAME, APP_VERSION, CONTACT)
 
@@ -50,8 +51,9 @@ DATE_END = "2018-12-31"
 PAGE_SIZE = 100  # max page size allowed by the MusicBrainz search API
 MAX_RESULTS = 20000  # safety cap on total releases pulled in one run
 MAX_SEARCH_RESULTS = 500  # MusicBrainz rejects offsets that retrieve >500 results
-JSONL_PATH = "releases_2018.jsonl"
-CSV_PATH = "releases_2018.csv"
+DATA_DIR = Path(__file__).resolve().parent / "raw"
+JSONL_PATH = str(DATA_DIR / "releases_2018.jsonl")
+CSV_PATH = str(DATA_DIR / "releases_2018.csv")
 
 
 # ---------------------------------------------------------------------------
