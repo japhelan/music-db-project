@@ -1,0 +1,20 @@
+services:
+  streamlit:
+    build:
+      context: ./interface
+    container_name: music-streamlit
+    environment:
+      MYSQL_HOST: host.docker.internal
+      MYSQL_PORT: ${MYSQL_PORT:-3307}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-music}
+      MYSQL_USER: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-example}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8501:8501"
+    networks:
+      - music
+
+networks:
+  music:

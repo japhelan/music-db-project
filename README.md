@@ -60,7 +60,16 @@ docker compose exec -T mysql mysql -uroot -pexample music \
   < queries/test_basics.sql
 ```
 
-### 5. Tests
+### 5. Running the Streamlit Interface
+
+```bash
+docker compose up -d streamlit
+```
+
+Open `http://localhost:8501`. The app provides text search and filters for
+genre, country, label, release year, and average rating.
+
+### 6. Tests
 
 Unit and DAG tests do not require Docker or a database:
 
