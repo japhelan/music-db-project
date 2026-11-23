@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS Label (
 CREATE TABLE IF NOT EXISTS Medium (
     id INT NOT NULL AUTO_INCREMENT,
     name VARCHAR(50) NOT NULL,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    UNIQUE (name)
 );
 
 CREATE TABLE IF NOT EXISTS Genre (
@@ -99,8 +100,14 @@ CREATE TABLE IF NOT EXISTS Listening_Instance (
     album_id INT NOT NULL,
     listened_at DATETIME NOT NULL,
     medium_id INT,
+    first_listen BOOLEAN,
+    first_listened_at DATETIME,
     PRIMARY KEY (id),
     FOREIGN KEY (user_id) REFERENCES `User`(id),
     FOREIGN KEY (album_id) REFERENCES Album(id),
     FOREIGN KEY (medium_id) REFERENCES Medium(id)
 );
+
+INSERT IGNORE INTO Medium (name) VALUES
+    ('CD'), ('Digital Media'), ('Vinyl'), ('12" Vinyl'), ('7" Vinyl'),
+    ('Cassette'), ('DVD'), ('Blu-ray'), ('SACD'), ('Other');

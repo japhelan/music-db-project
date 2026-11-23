@@ -43,6 +43,8 @@ docker compose exec -T mysql mysql -uroot -pexample music \
   < database/migrations/001_add_artist_musicbrainz_id.sql
 docker compose exec -T mysql mysql -uroot -pexample music \
   < database/migrations/002_add_indexes_and_relationship_constraints.sql
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < database/migrations/004_add_listening_first_listen_columns.sql
 ```
 
 ### 3. Airflow ETL
@@ -71,7 +73,8 @@ The Streamlit container connects to the MySQL container started by Astro
 
 Open `http://localhost:8501`. The app provides text search and filters for
 genre, country, label, release year, and average rating, plus forms to create
-users and record listening instances.
+users and record listening instances. Listening history shows first-listen
+flags/dates and per-user listen counts; album search shows total listens.
 
 ### 6. Tests
 

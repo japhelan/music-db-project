@@ -32,3 +32,12 @@ def execute_write(sql, params=None):
             row_count = cursor.rowcount
         connection.commit()
         return row_count
+
+
+def execute_insert(sql, params=None):
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, params or ())
+            inserted_id = cursor.lastrowid
+        connection.commit()
+        return inserted_id

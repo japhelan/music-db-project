@@ -40,7 +40,12 @@ def build_search_query(
                 SELECT ROUND(AVG(r.score), 2)
                 FROM Rating r
                 WHERE r.album_id = al.id
-            ) AS average_rating
+            ) AS average_rating,
+            (
+                SELECT COUNT(*)
+                FROM Listening_Instance li
+                WHERE li.album_id = al.id
+            ) AS listen_count
         FROM Album al
         LEFT JOIN Label l ON l.id = al.label_id
         WHERE 1 = 1
@@ -153,8 +158,9 @@ OPTION_QUERIES = {
 
 INSERT_LISTENING_INSTANCE = """
     INSERT INTO Listening_Instance
-        (user_id, album_id, listened_at, medium_id)
-    VALUES (%s, %s, %s, %s)
+        (user_id, album_id, listened_at, medium_id,
+         first_listen, first_listened_at)
+    VALUES (%s, %s, %s, %s, %s, %s)
 """
 
 LISTENING_HISTORY = """
@@ -163,13 +169,39 @@ LISTENING_HISTORY = """
         u.name AS user,
         al.title AS album,
         li.listened_at,
-        COALESCE(m.name, 'Unknown') AS medium
+        COALESCE(m.name, 'Unknown') AS medium,
+        li.first_listen,
+        li.first_listened_at,
+        ROW_NUMBER() OVER (
+            PARTITION BY li.user_id, li.album_id
+            ORDER BY li.listened_at, li.id
+        ) AS listen_number,
+        COUNT(*) OVER (
+            PARTITION BY li.user_id, li.album_id
+        ) AS total_listens
     FROM Listening_Instance li
     JOIN `User` u ON u.id = li.user_id
     JOIN Album al ON al.id = li.album_id
     LEFT JOIN Medium m ON m.id = li.medium_id
     ORDER BY li.listened_at DESC
     LIMIT %s
+"""
+
+# Date of the listen currently flagged as the user's first listen of an album.
+EXISTING_FIRST_LISTEN = """
+    SELECT first_listened_at
+    FROM Listening_Instance
+    WHERE user_id = %s AND album_id = %s AND first_listen = TRUE
+    ORDER BY listened_at, id
+    LIMIT 1
+"""
+
+# When a new listen is marked as the first one, the earlier flag moves to it.
+MOVE_FIRST_LISTEN = """
+    UPDATE Listening_Instance
+    SET first_listen = FALSE,
+        first_listened_at = %s
+    WHERE user_id = %s AND album_id = %s AND id <> %s
 """
 
 ALBUM_LISTENING_COUNT = """

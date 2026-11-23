@@ -4,12 +4,14 @@ import re
 import pandas as pd
 import streamlit as st
 
-from db import execute_write, fetch_all
+from db import execute_insert, execute_write, fetch_all
 from queries import (
     ALBUM_LISTENING_COUNT,
     CREATE_USER,
     INSERT_LISTENING_INSTANCE,
     LISTENING_HISTORY,
+    EXISTING_FIRST_LISTEN,
+    MOVE_FIRST_LISTEN,
     OPTION_QUERIES,
     build_search_query,
 )
@@ -149,6 +151,7 @@ with st.sidebar:
             album_label = st.selectbox("Album", options=sorted(album_names))
             medium_name = st.selectbox("Medium", options=sorted(medium_names))
             listened_date = st.date_input("Listening date")
+            first_listen = st.checkbox("First listen")
             submitted = st.form_submit_button(
                 "Record listening",
                 use_container_width=True,
@@ -156,15 +159,29 @@ with st.sidebar:
 
         if submitted:
             listened_at = datetime.combine(listened_date, datetime.min.time())
-            execute_write(
+            user_id = user_names[user_name]
+            album_id = album_names[album_label]
+            if first_listen:
+                first_listened_at = listened_at
+            else:
+                existing = fetch_all(EXISTING_FIRST_LISTEN, (user_id, album_id))
+                first_listened_at = existing[0]["first_listened_at"] if existing else None
+            new_id = execute_insert(
                 INSERT_LISTENING_INSTANCE,
                 (
-                    user_names[user_name],
-                    album_names[album_label],
+                    user_id,
+                    album_id,
                     listened_at,
                     medium_names[medium_name],
+                    first_listen,
+                    first_listened_at,
                 ),
             )
+            if first_listen:
+                execute_write(
+                    MOVE_FIRST_LISTEN,
+                    (listened_at, user_id, album_id, new_id),
+                )
             count = fetch_all(
                 ALBUM_LISTENING_COUNT,
                 (album_names[album_label],),
@@ -226,6 +243,10 @@ with search_tab:
                     "Average rating",
                     format="%.2f",
                 ),
+                "listen_count": st.column_config.NumberColumn(
+                    "Listens",
+                    width="small",
+                ),
             },
         )
     else:
@@ -235,7 +256,11 @@ with history_tab:
     history_rows = fetch_all(LISTENING_HISTORY, (100,))
     if history_rows:
         history = pd.DataFrame(history_rows)
-        history["listened_at"] = pd.to_datetime(history["listened_at"])
+        history["listened_at"] = pd.to_datetime(history["listened_at"]).dt.date
+        history["first_listened_at"] = pd.to_datetime(
+            history["first_listened_at"]
+        ).dt.date
+        history["first_listen"] = history["first_listen"].astype(bool)
         st.dataframe(
             history,
             use_container_width=True,
@@ -244,11 +269,26 @@ with history_tab:
                 "id": st.column_config.NumberColumn("Listening ID", width="small"),
                 "user": st.column_config.TextColumn("User"),
                 "album": st.column_config.TextColumn("Album"),
-                "listened_at": st.column_config.DatetimeColumn(
+                "listened_at": st.column_config.DateColumn(
                     "Listened at",
-                    format="YYYY-MM-DD HH:mm",
+                    format="YYYY-MM-DD",
                 ),
                 "medium": st.column_config.TextColumn("Medium"),
+                "first_listen": st.column_config.CheckboxColumn("First listen"),
+                "first_listened_at": st.column_config.DateColumn(
+                    "First listened at",
+                    format="YYYY-MM-DD",
+                ),
+                "listen_number": st.column_config.NumberColumn(
+                    "Listen #",
+                    width="small",
+                    help="Which listen of this album this was for the user",
+                ),
+                "total_listens": st.column_config.NumberColumn(
+                    "Total listens",
+                    width="small",
+                    help="Times this user has listened to this album",
+                ),
             },
         )
     else:

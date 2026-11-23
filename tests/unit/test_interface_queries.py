@@ -4,6 +4,8 @@ from interface.queries import (
     INSERT_LISTENING_INSTANCE,
     LISTENING_HISTORY,
     OPTION_QUERIES,
+    EXISTING_FIRST_LISTEN,
+    MOVE_FIRST_LISTEN,
     build_search_query,
 )
 
@@ -51,7 +53,7 @@ def test_build_search_query_has_safe_defaults():
 
 
 def test_listening_queries_are_parameterized():
-    assert "VALUES (%s, %s, %s, %s)" in INSERT_LISTENING_INSTANCE
+    assert "VALUES (%s, %s, %s, %s, %s, %s)" in INSERT_LISTENING_INSTANCE
     assert "WHERE album_id = %s" in ALBUM_LISTENING_COUNT
     assert "LIMIT %s" in LISTENING_HISTORY
     assert "`User`" in OPTION_QUERIES["users"]
@@ -80,3 +82,14 @@ def test_genre_lookup_only_includes_used_genres():
     genre_query = OPTION_QUERIES["genres"]
     assert "JOIN Genre_Album" in genre_query
     assert "SELECT DISTINCT" in genre_query
+
+
+def test_listen_count_and_first_listen_columns():
+    sql, _ = build_search_query()
+    assert "AS listen_count" in sql
+    assert "li.first_listen" in LISTENING_HISTORY
+    assert "li.first_listened_at" in LISTENING_HISTORY
+    assert "AS listen_number" in LISTENING_HISTORY
+    assert "AS total_listens" in LISTENING_HISTORY
+    assert "first_listen = TRUE" in EXISTING_FIRST_LISTEN
+    assert "id <> %s" in MOVE_FIRST_LISTEN
