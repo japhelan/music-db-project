@@ -5,7 +5,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import pycountry
+
 LOGGER = logging.getLogger(__name__)
+
+# MusicBrainz uses codes outside ISO 3166-1 that pycountry cannot name.
+MUSICBRAINZ_COUNTRY_NAMES = {
+    "XE": "Europe",
+    "XK": "Kosovo",
+    "XW": "[Worldwide]",
+}
 
 
 def as_list(value: Any) -> list:
@@ -55,16 +64,29 @@ def extract_genre_names(entries: Any) -> list[str]:
     return names
 
 
-def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
-    country_name = None
-    for event in as_list(raw.get("release-event-list")):
-        if not isinstance(event, dict):
-            continue
-        area = event.get("area")
-        if isinstance(area, dict) and area.get("name"):
-            country_name = area["name"]
-            break
+def first_key(raw: dict[str, Any], *keys: str) -> list:
+    """Return the first non-empty list under any key (dump vs. search API names)."""
+    for key in keys:
+        value = as_list(raw.get(key))
+        if value:
+            return value
+    return []
 
+
+def find_country_name(raw: dict[str, Any]) -> str | None:
+    country_code = raw.get("country")
+    fallback = None
+    for event in first_key(raw, "release-events", "release-event-list"):
+        area = event.get("area") if isinstance(event, dict) else None
+        if not isinstance(area, dict) or not area.get("name"):
+            continue
+        if country_code in as_list(area.get("iso-3166-1-codes")):
+            return area["name"]
+        fallback = fallback or area["name"]
+    return fallback
+
+
+def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
     genres = []
     # Dump records use "genres"/"tags"; search API records use "tag-list";
     # staged chunks already hold "genres" as plain strings.
@@ -78,15 +100,17 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
         "title": raw.get("title"),
         "date": raw.get("date"),
         "country": raw.get("country"),
-        "country_name": country_name,
+        "country_name": find_country_name(raw),
         "artist_credits": [
             credit
             for credit in as_list(raw.get("artist-credit"))
             if isinstance(credit, dict)
         ],
+        # Dump records use "label-info"; search API records use "label-info-list".
+        # Keep only id and name; dump labels embed large alias/tag lists.
         "labels": [
-            label
-            for info in as_list(raw.get("label-info-list"))
+            {"id": label["id"], "name": label["name"]}
+            for info in first_key(raw, "label-info", "label-info-list")
             if isinstance(info, dict)
             for label in [info.get("label")]
             if isinstance(label, dict) and label.get("id") and label.get("name")
@@ -118,6 +142,41 @@ def extract_records(source_path: Path, max_records: int) -> list[dict[str, Any]]
     return records
 
 
+def normalize_country_code(value: Any) -> str | None:
+    """Return a two-letter country code, or None when the value is unusable."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip().upper()
+    return value if len(value) == 2 else None
+
+
+def country_name_for_code(code: str) -> str:
+    """Best-known name for a country code, falling back to the code itself."""
+    if code in MUSICBRAINZ_COUNTRY_NAMES:
+        return MUSICBRAINZ_COUNTRY_NAMES[code]
+    country = pycountry.countries.get(alpha_2=code)
+    if country is not None and len(country.name) <= 50:
+        return country.name
+    return code
+
+
+def add_country(
+    countries: dict[str, dict[str, str]], code: str, name: str | None = None
+) -> None:
+    """Register a country, preferring the lookup name over the source name.
+
+    The source name is only used for codes the lookup cannot name, and a
+    real name always replaces a code-only placeholder.
+    """
+    resolved = country_name_for_code(code)
+    if resolved == code and name:
+        resolved = name
+    resolved = required_text(resolved, "country name", 50)
+    existing = countries.get(code)
+    if existing is None or (existing["name"] == code and resolved != code):
+        countries[code] = {"id": code, "name": resolved}
+
+
 def transform_records(
     records: list[dict[str, Any]],
 ) -> dict[str, list[dict[str, Any]] | list[str]]:
@@ -142,11 +201,7 @@ def transform_records(
                 )
 
         if country_code:
-            country_name = record.get("country_name") or country_code
-            country_name = required_text(country_name, "country name", 50)
-            countries.setdefault(
-                country_code, {"id": country_code, "name": country_name}
-            )
+            add_country(countries, country_code, record.get("country_name"))
 
         label_id = None
         for label in as_list(record.get("labels")):
@@ -180,14 +235,19 @@ def transform_records(
                 continue
             artist_mb_id = required_text(artist_mb_id, "artist musicbrainz_id", 36)
             artist_name = required_text(artist_name, "artist name", 100)
-            artists.setdefault(
+            artist_country = normalize_country_code(artist.get("country"))
+            if artist_country:
+                add_country(countries, artist_country)
+            entry = artists.setdefault(
                 artist_mb_id,
                 {
                     "name": artist_name,
                     "musicbrainz_id": artist_mb_id,
-                    "country_id": None,
+                    "country_id": artist_country,
                 },
             )
+            if entry["country_id"] is None:
+                entry["country_id"] = artist_country
             album_artists[(artist_mb_id, album_id)] = {
                 "artist_musicbrainz_id": artist_mb_id,
                 "album_musicbrainz_id": album_id,

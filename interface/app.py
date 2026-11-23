@@ -220,6 +220,7 @@ with search_tab:
                 "release_date": st.column_config.DateColumn("Release date"),
                 "label": st.column_config.TextColumn("Label"),
                 "artists": st.column_config.TextColumn("Artists"),
+                "countries": st.column_config.TextColumn("Artist countries"),
                 "genres": st.column_config.TextColumn("Genres"),
                 "average_rating": st.column_config.NumberColumn(
                     "Average rating",

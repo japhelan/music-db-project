@@ -23,6 +23,13 @@ def build_search_query(
                 WHERE aa.album_id = al.id
             ) AS artists,
             (
+                SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+                FROM Album_Artist aa
+                JOIN Artist ar ON ar.id = aa.artist_id
+                JOIN Country c ON c.id = ar.country_id
+                WHERE aa.album_id = al.id
+            ) AS countries,
+            (
                 SELECT GROUP_CONCAT(DISTINCT g.genre_name
                                       ORDER BY g.genre_name SEPARATOR ', ')
                 FROM Genre_Album ga
@@ -119,7 +126,12 @@ OPTION_QUERIES = {
         JOIN Album al ON al.id = ga.album_id
         ORDER BY g.genre_name
     """,
-    "countries": "SELECT id, name FROM Country ORDER BY name",
+    "countries": """
+        SELECT DISTINCT c.id, c.name
+        FROM Country c
+        JOIN Artist ar ON ar.country_id = c.id
+        ORDER BY c.name
+    """,
     "labels": "SELECT id, name FROM Label ORDER BY name",
     "users": "SELECT id, name FROM `User` ORDER BY name",
     "albums": """

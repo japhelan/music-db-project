@@ -209,7 +209,8 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
                 text("""
                     INSERT INTO Country (id, name)
                     VALUES (:id, :name)
-                    ON DUPLICATE KEY UPDATE name = VALUES(name)
+                    ON DUPLICATE KEY UPDATE
+                        name = IF(VALUES(name) = id, name, VALUES(name))
                 """),
                 transformed["country_list"],
             )
@@ -229,7 +230,7 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
                     VALUES (:name, :musicbrainz_id, :country_id)
                     ON DUPLICATE KEY UPDATE
                         name = VALUES(name),
-                        country_id = VALUES(country_id)
+                        country_id = COALESCE(VALUES(country_id), country_id)
                 """),
                 transformed["artist_list"],
             )

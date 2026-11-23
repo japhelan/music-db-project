@@ -44,6 +44,8 @@ def test_build_search_query_has_safe_defaults():
     sql, params = build_search_query()
 
     assert "WHERE 1 = 1" in sql
+    assert "AS countries" in sql
+    assert "JOIN Country c ON c.id = ar.country_id" in sql
     assert "LIMIT %s OFFSET %s" in sql
     assert params == [25, 0]
 
@@ -67,6 +69,11 @@ def test_album_lookup_includes_artist():
     assert "GROUP_CONCAT" in album_query
     assert "Artist ar" in album_query
     assert "FROM Album al" in album_query
+
+
+def test_country_lookup_only_includes_countries_with_artists():
+    country_query = OPTION_QUERIES["countries"]
+    assert "JOIN Artist ar ON ar.country_id = c.id" in country_query
 
 
 def test_genre_lookup_only_includes_used_genres():

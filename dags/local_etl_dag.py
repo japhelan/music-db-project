@@ -71,7 +71,8 @@ def music_releases_test_etl():
                     text("""
                         INSERT INTO Country (id, name)
                         VALUES (:id, :name)
-                        ON DUPLICATE KEY UPDATE name = VALUES(name)
+                        ON DUPLICATE KEY UPDATE
+                            name = IF(VALUES(name) = id, name, VALUES(name))
                     """),
                     country_list,
                 )
@@ -93,7 +94,7 @@ def music_releases_test_etl():
                         VALUES (:name, :musicbrainz_id, :country_id)
                         ON DUPLICATE KEY UPDATE
                             name = VALUES(name),
-                            country_id = VALUES(country_id)
+                            country_id = COALESCE(VALUES(country_id), country_id)
                     """),
                     artist_list,
                 )

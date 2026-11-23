@@ -103,6 +103,42 @@ def test_normalize_source_record():
     }
 
 
+def test_normalize_source_record_reads_dump_labels_and_release_events():
+    raw = {
+        "country": "GB",
+        "release-events": [
+            {"area": {"name": "France", "iso-3166-1-codes": ["FR"]}},
+            {"area": {"name": "United Kingdom", "iso-3166-1-codes": ["GB"]}},
+        ],
+        "label-info": [
+            {
+                "catalog-number": "V1",
+                "label": {
+                    "id": "label-1",
+                    "name": "Virgin",
+                    "aliases": [{"name": "Vigin"}],
+                    "tags": [{"name": "uk"}],
+                },
+            },
+            {"label": None},
+        ],
+    }
+
+    normalized = normalize_source_record(raw)
+
+    assert normalized["country_name"] == "United Kingdom"
+    assert normalized["labels"] == [{"id": "label-1", "name": "Virgin"}]
+
+
+def test_normalize_source_record_country_name_falls_back_to_first_area():
+    raw = {
+        "country": "XW",
+        "release-events": [{"area": {"name": "[Worldwide]"}}],
+    }
+
+    assert normalize_source_record(raw)["country_name"] == "[Worldwide]"
+
+
 def test_normalize_source_record_preserves_normalized_genres():
     raw = {
         "genres": [" rock ", "", "jazz", "rock"],
@@ -175,6 +211,79 @@ def test_transform_normalizes_dimensions_and_relationships(records):
     assert result["label_list"] == [{"name": "Sub Pop", "musicbrainz_id": "label-1"}]
     assert len(result["album_artist_list"]) == 3
     assert len(result["genre_album_list"]) == 3
+
+
+def test_transform_sets_artist_country_and_registers_country_rows():
+    record = {
+        "id": "album-1",
+        "title": "A",
+        "country": "JP",
+        "country_name": "Japan",
+        "artist_credits": [
+            {"artist": {"id": "artist-1", "name": "One", "country": "gb"}},
+            {"artist": {"id": "artist-2", "name": "Two", "country": "JP"}},
+            {"artist": {"id": "artist-3", "name": "Three", "country": "bad"}},
+            {"artist": {"id": "artist-4", "name": "Four"}},
+        ],
+    }
+
+    result = transform_records([record])
+
+    assert {a["musicbrainz_id"]: a["country_id"] for a in result["artist_list"]} == {
+        "artist-1": "GB",
+        "artist-2": "JP",
+        "artist-3": None,
+        "artist-4": None,
+    }
+    assert result["country_list"] == [
+        {"id": "GB", "name": "United Kingdom"},
+        {"id": "JP", "name": "Japan"},
+    ]
+
+
+def test_country_names_use_lookup_then_source_name_then_code():
+    def release(album_id, country, country_name=None, artist_country=None):
+        artist = {"id": "a", "name": "A"}
+        if artist_country:
+            artist["country"] = artist_country
+        return {
+            "id": album_id,
+            "title": album_id,
+            "country": country,
+            "country_name": country_name,
+            "artist_credits": [{"artist": artist}],
+        }
+
+    result = transform_records(
+        [
+            release("r1", "AR"),
+            release("r2", "XW", artist_country="XK"),
+            release("r3", "ZZ", artist_country="ZZ"),
+            release("r4", "ZZ", country_name="Nowhere"),
+        ]
+    )
+
+    assert {c["id"]: c["name"] for c in result["country_list"]} == {
+        "AR": "Argentina",
+        "XK": "Kosovo",
+        "XW": "[Worldwide]",
+        "ZZ": "Nowhere",
+    }
+
+
+def test_transform_keeps_first_known_artist_country():
+    credits = [
+        {"artist": {"id": "a", "name": "A"}},
+        {"artist": {"id": "a", "name": "A", "country": "SE"}},
+    ]
+    records = [
+        {"id": "r1", "title": "R1", "artist_credits": credits[:1]},
+        {"id": "r2", "title": "R2", "artist_credits": credits[1:]},
+    ]
+
+    result = transform_records(records)
+
+    assert result["artist_list"][0]["country_id"] == "SE"
 
 
 def test_transform_normalizes_partial_release_dates(records):
