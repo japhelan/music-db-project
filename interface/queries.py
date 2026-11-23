@@ -168,6 +168,12 @@ LISTENING_HISTORY = """
         li.id,
         u.name AS user,
         al.title AS album,
+        (
+            SELECT GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', ')
+            FROM Album_Artist aa
+            JOIN Artist ar ON ar.id = aa.artist_id
+            WHERE aa.album_id = li.album_id
+        ) AS artist,
         li.listened_at,
         COALESCE(m.name, 'Unknown') AS medium,
         li.first_listen,
@@ -178,11 +184,14 @@ LISTENING_HISTORY = """
         ) AS listen_number,
         COUNT(*) OVER (
             PARTITION BY li.user_id, li.album_id
-        ) AS total_listens
+        ) AS total_listens,
+        r.score AS rating
     FROM Listening_Instance li
     JOIN `User` u ON u.id = li.user_id
     JOIN Album al ON al.id = li.album_id
     LEFT JOIN Medium m ON m.id = li.medium_id
+    LEFT JOIN Rating r ON r.user_id = li.user_id AND r.album_id = li.album_id
+    WHERE (%s IS NULL OR li.user_id = %s)
     ORDER BY li.listened_at DESC
     LIMIT %s
 """
@@ -202,6 +211,12 @@ MOVE_FIRST_LISTEN = """
     SET first_listen = FALSE,
         first_listened_at = %s
     WHERE user_id = %s AND album_id = %s AND id <> %s
+"""
+
+UPSERT_RATING = """
+    INSERT INTO Rating (score, user_id, album_id, date_rated)
+    VALUES (%s, %s, %s, %s)
+    ON DUPLICATE KEY UPDATE score = VALUES(score), date_rated = VALUES(date_rated)
 """
 
 ALBUM_LISTENING_COUNT = """

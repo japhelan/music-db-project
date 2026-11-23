@@ -13,6 +13,7 @@ from queries import (
     EXISTING_FIRST_LISTEN,
     MOVE_FIRST_LISTEN,
     OPTION_QUERIES,
+    UPSERT_RATING,
     build_search_query,
 )
 
@@ -151,6 +152,11 @@ with st.sidebar:
             album_label = st.selectbox("Album", options=sorted(album_names))
             medium_name = st.selectbox("Medium", options=sorted(medium_names))
             listened_date = st.date_input("Listening date")
+            rating = st.selectbox(
+                "Rating (optional)",
+                options=[None, 1, 2, 3, 4, 5],
+                format_func=lambda score: "No rating" if score is None else str(score),
+            )
             first_listen = st.checkbox("First listen")
             submitted = st.form_submit_button(
                 "Record listening",
@@ -181,6 +187,11 @@ with st.sidebar:
                 execute_write(
                     MOVE_FIRST_LISTEN,
                     (listened_at, user_id, album_id, new_id),
+                )
+            if rating is not None:
+                execute_write(
+                    UPSERT_RATING,
+                    (rating, user_id, album_id, listened_at.date()),
                 )
             count = fetch_all(
                 ALBUM_LISTENING_COUNT,
@@ -253,7 +264,15 @@ with search_tab:
         st.info("No albums match the selected filters.")
 
 with history_tab:
-    history_rows = fetch_all(LISTENING_HISTORY, (100,))
+    history_user = st.selectbox(
+        "Filter by user",
+        options=["All users", *sorted(user_names)],
+    )
+    history_user_id = user_names.get(history_user)
+    history_rows = fetch_all(
+        LISTENING_HISTORY,
+        (history_user_id, history_user_id, 100),
+    )
     if history_rows:
         history = pd.DataFrame(history_rows)
         history["listened_at"] = pd.to_datetime(history["listened_at"]).dt.date
@@ -269,6 +288,7 @@ with history_tab:
                 "id": st.column_config.NumberColumn("Listening ID", width="small"),
                 "user": st.column_config.TextColumn("User"),
                 "album": st.column_config.TextColumn("Album"),
+                "artist": st.column_config.TextColumn("Artist"),
                 "listened_at": st.column_config.DateColumn(
                     "Listened at",
                     format="YYYY-MM-DD",
@@ -284,6 +304,12 @@ with history_tab:
                     width="small",
                     help="Which listen of this album this was for the user",
                 ),
+                "rating": st.column_config.NumberColumn(
+                    "Rating",
+                    width="small",
+                    format="%d",
+                    help="The user's rating for this album",
+                ),
                 "total_listens": st.column_config.NumberColumn(
                     "Total listens",
                     width="small",
@@ -292,4 +318,8 @@ with history_tab:
             },
         )
     else:
-        st.info("No listening instances have been recorded.")
+        st.info(
+            "No listening instances have been recorded."
+            if history_user_id is None
+            else f"No listening instances recorded for {history_user}."
+        )

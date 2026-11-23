@@ -4,6 +4,7 @@ from interface.queries import (
     INSERT_LISTENING_INSTANCE,
     LISTENING_HISTORY,
     OPTION_QUERIES,
+    UPSERT_RATING,
     EXISTING_FIRST_LISTEN,
     MOVE_FIRST_LISTEN,
     build_search_query,
@@ -89,7 +90,15 @@ def test_listen_count_and_first_listen_columns():
     assert "AS listen_count" in sql
     assert "li.first_listen" in LISTENING_HISTORY
     assert "li.first_listened_at" in LISTENING_HISTORY
+    assert "AS artist" in LISTENING_HISTORY
+    assert "li.user_id = %s" in LISTENING_HISTORY
     assert "AS listen_number" in LISTENING_HISTORY
     assert "AS total_listens" in LISTENING_HISTORY
     assert "first_listen = TRUE" in EXISTING_FIRST_LISTEN
     assert "id <> %s" in MOVE_FIRST_LISTEN
+
+
+def test_rating_is_upserted_per_user_and_album():
+    assert "INSERT INTO Rating" in UPSERT_RATING
+    assert "ON DUPLICATE KEY UPDATE" in UPSERT_RATING
+    assert "r.score AS rating" in LISTENING_HISTORY
