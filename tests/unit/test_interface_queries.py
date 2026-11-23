@@ -1,4 +1,11 @@
-from interface.queries import build_search_query
+from interface.queries import (
+    ALBUM_LISTENING_COUNT,
+    CREATE_USER,
+    INSERT_LISTENING_INSTANCE,
+    LISTENING_HISTORY,
+    OPTION_QUERIES,
+    build_search_query,
+)
 
 
 def test_build_search_query_uses_parameters_for_filters():
@@ -39,3 +46,24 @@ def test_build_search_query_has_safe_defaults():
     assert "WHERE 1 = 1" in sql
     assert "LIMIT %s OFFSET %s" in sql
     assert params == [25, 0]
+
+
+def test_listening_queries_are_parameterized():
+    assert "VALUES (%s, %s, %s, %s)" in INSERT_LISTENING_INSTANCE
+    assert "WHERE album_id = %s" in ALBUM_LISTENING_COUNT
+    assert "LIMIT %s" in LISTENING_HISTORY
+    assert "`User`" in OPTION_QUERIES["users"]
+    assert "FROM Album" in OPTION_QUERIES["albums"]
+    assert "FROM Medium" in OPTION_QUERIES["mediums"]
+
+
+def test_create_user_query_is_parameterized():
+    assert "INSERT INTO `User`" in CREATE_USER
+    assert "VALUES (%s, %s)" in CREATE_USER
+
+
+def test_album_lookup_includes_artist():
+    album_query = OPTION_QUERIES["albums"]
+    assert "GROUP_CONCAT" in album_query
+    assert "Artist ar" in album_query
+    assert "FROM Album al" in album_query

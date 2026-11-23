@@ -115,4 +115,52 @@ OPTION_QUERIES = {
     "genres": "SELECT id, genre_name FROM Genre ORDER BY genre_name",
     "countries": "SELECT id, name FROM Country ORDER BY name",
     "labels": "SELECT id, name FROM Label ORDER BY name",
+    "users": "SELECT id, name FROM `User` ORDER BY name",
+    "albums": """
+        SELECT
+            al.id,
+            al.title,
+            COALESCE(
+                GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', '),
+                'Unknown artist'
+            ) AS artist
+        FROM Album al
+        LEFT JOIN Album_Artist aa ON aa.album_id = al.id
+        LEFT JOIN Artist ar ON ar.id = aa.artist_id
+        GROUP BY al.id, al.title
+        ORDER BY artist, al.title
+    """,
+    "mediums": "SELECT id, name FROM Medium ORDER BY name",
 }
+
+INSERT_LISTENING_INSTANCE = """
+    INSERT INTO Listening_Instance
+        (user_id, album_id, listened_at, medium_id)
+    VALUES (%s, %s, %s, %s)
+"""
+
+LISTENING_HISTORY = """
+    SELECT
+        li.id,
+        u.name AS user,
+        al.title AS album,
+        li.listened_at,
+        COALESCE(m.name, 'Unknown') AS medium
+    FROM Listening_Instance li
+    JOIN `User` u ON u.id = li.user_id
+    JOIN Album al ON al.id = li.album_id
+    LEFT JOIN Medium m ON m.id = li.medium_id
+    ORDER BY li.listened_at DESC
+    LIMIT %s
+"""
+
+ALBUM_LISTENING_COUNT = """
+    SELECT COUNT(*) AS listening_count
+    FROM Listening_Instance
+    WHERE album_id = %s
+"""
+
+CREATE_USER = """
+    INSERT INTO `User` (name, email)
+    VALUES (%s, %s)
+"""

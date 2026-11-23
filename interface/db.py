@@ -23,3 +23,12 @@ def fetch_all(sql, params=None):
         with connection.cursor() as cursor:
             cursor.execute(sql, params or ())
             return cursor.fetchall()
+
+
+def execute_write(sql, params=None):
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, params or ())
+            row_count = cursor.rowcount
+        connection.commit()
+        return row_count

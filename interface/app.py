@@ -1,11 +1,22 @@
+from datetime import datetime
+import re
+
 import pandas as pd
 import streamlit as st
 
-from db import fetch_all
-from queries import OPTION_QUERIES, build_search_query
+from db import execute_write, fetch_all
+from queries import (
+    ALBUM_LISTENING_COUNT,
+    CREATE_USER,
+    INSERT_LISTENING_INSTANCE,
+    LISTENING_HISTORY,
+    OPTION_QUERIES,
+    build_search_query,
+)
 
-
-st.set_page_config(page_title="Music Database", page_icon=":musical_note:", layout="wide")
+st.set_page_config(
+    page_title="Music Database", page_icon=":musical_note:", layout="wide"
+)
 
 
 @st.cache_resource
@@ -32,10 +43,16 @@ except Exception as exc:
 genre_rows = get_options(OPTION_QUERIES["genres"])
 country_rows = get_options(OPTION_QUERIES["countries"])
 label_rows = get_options(OPTION_QUERIES["labels"])
+user_rows = get_options(OPTION_QUERIES["users"])
+album_rows = get_options(OPTION_QUERIES["albums"])
+medium_rows = get_options(OPTION_QUERIES["mediums"])
 
 genre_names = {row["genre_name"]: row["id"] for row in genre_rows}
 country_names = {row["name"]: row["id"] for row in country_rows}
 label_names = {row["name"]: row["id"] for row in label_rows}
+user_names = {row["name"]: row["id"] for row in user_rows}
+album_names = {f"{row['artist']} — {row['title']}": row["id"] for row in album_rows}
+medium_names = {"No medium": None, **{row["name"]: row["id"] for row in medium_rows}}
 
 with st.sidebar:
     st.header("Filters")
@@ -86,6 +103,79 @@ with st.sidebar:
         st.session_state.page = 1
         st.rerun()
 
+    st.divider()
+    st.subheader("Create account")
+
+    with st.form("create_user_form", clear_on_submit=True):
+        user_full_name = st.text_input("Name", max_chars=50)
+        user_email = st.text_input("Email", max_chars=100)
+        create_account = st.form_submit_button(
+            "Create user",
+            use_container_width=True,
+        )
+
+    if create_account:
+        user_full_name = user_full_name.strip()
+        user_email = user_email.strip()
+
+        if not user_full_name:
+            st.error("Name is required.")
+        elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", user_email):
+            st.error("Enter a valid email address.")
+        else:
+            try:
+                execute_write(CREATE_USER, (user_full_name, user_email))
+                get_options.clear()
+                st.success(f"Created account for {user_full_name}.")
+                st.rerun()
+            except Exception as exc:
+                error_text = str(exc).lower()
+                if "duplicate" in error_text or "unique" in error_text:
+                    st.error("An account with that email already exists.")
+                else:
+                    st.error("Could not create the account.")
+                    st.code(str(exc))
+
+    st.divider()
+    st.subheader("Record listening")
+
+    if not user_names:
+        st.warning("Add at least one user before recording listens.")
+    elif not album_names:
+        st.warning("Add at least one album before recording listens.")
+    else:
+        with st.form("listening_form", clear_on_submit=True):
+            user_name = st.selectbox("User", options=sorted(user_names))
+            album_label = st.selectbox("Album", options=sorted(album_names))
+            medium_name = st.selectbox("Medium", options=sorted(medium_names))
+            listened_date = st.date_input("Listening date")
+            submitted = st.form_submit_button(
+                "Record listening",
+                use_container_width=True,
+            )
+
+        if submitted:
+            listened_at = datetime.combine(listened_date, datetime.min.time())
+            execute_write(
+                INSERT_LISTENING_INSTANCE,
+                (
+                    user_names[user_name],
+                    album_names[album_label],
+                    listened_at,
+                    medium_names[medium_name],
+                ),
+            )
+            count = fetch_all(
+                ALBUM_LISTENING_COUNT,
+                (album_names[album_label],),
+            )[
+                0
+            ]["listening_count"]
+            st.success(
+                f"Recorded {album_label} for {user_name}. "
+                f"This album now has {count} listening instance(s)."
+            )
+
 page_size = 25
 if "page" not in st.session_state:
     st.session_state.page = 1
@@ -116,23 +206,49 @@ with col_next:
         st.session_state.page += 1
         st.rerun()
 
-if rows:
-    st.dataframe(
-        pd.DataFrame(rows),
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "album_id": st.column_config.NumberColumn("Album ID", width="small"),
-            "title": st.column_config.TextColumn("Title", width="large"),
-            "release_date": st.column_config.DateColumn("Release date"),
-            "label": st.column_config.TextColumn("Label"),
-            "artists": st.column_config.TextColumn("Artists"),
-            "genres": st.column_config.TextColumn("Genres"),
-            "average_rating": st.column_config.NumberColumn(
-                "Average rating",
-                format="%.2f",
-            ),
-        },
-    )
-else:
-    st.info("No albums match the selected filters.")
+search_tab, history_tab = st.tabs(["Album search", "Listening history"])
+
+with search_tab:
+    if rows:
+        st.dataframe(
+            pd.DataFrame(rows),
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "album_id": st.column_config.NumberColumn("Album ID", width="small"),
+                "title": st.column_config.TextColumn("Title", width="large"),
+                "release_date": st.column_config.DateColumn("Release date"),
+                "label": st.column_config.TextColumn("Label"),
+                "artists": st.column_config.TextColumn("Artists"),
+                "genres": st.column_config.TextColumn("Genres"),
+                "average_rating": st.column_config.NumberColumn(
+                    "Average rating",
+                    format="%.2f",
+                ),
+            },
+        )
+    else:
+        st.info("No albums match the selected filters.")
+
+with history_tab:
+    history_rows = fetch_all(LISTENING_HISTORY, (100,))
+    if history_rows:
+        history = pd.DataFrame(history_rows)
+        history["listened_at"] = pd.to_datetime(history["listened_at"])
+        st.dataframe(
+            history,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "id": st.column_config.NumberColumn("Listening ID", width="small"),
+                "user": st.column_config.TextColumn("User"),
+                "album": st.column_config.TextColumn("Album"),
+                "listened_at": st.column_config.DatetimeColumn(
+                    "Listened at",
+                    format="YYYY-MM-DD HH:mm",
+                ),
+                "medium": st.column_config.TextColumn("Medium"),
+            },
+        )
+    else:
+        st.info("No listening instances have been recorded.")
