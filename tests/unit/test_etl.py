@@ -103,6 +103,32 @@ def test_normalize_source_record():
     }
 
 
+def test_normalize_source_record_preserves_normalized_genres():
+    raw = {
+        "genres": [" rock ", "", "jazz", "rock"],
+        "tag-list": [{"name": "ignored"}],
+    }
+
+    normalized = normalize_source_record(raw)
+
+    assert normalized["genres"] == ["jazz", "rock"]
+
+
+def test_normalize_source_record_reads_dump_genre_objects():
+    raw = {
+        "genres": [{"name": "electronic", "count": 1}, {"name": "pop rock"}],
+        "tags": [{"name": "ignored"}],
+    }
+
+    assert normalize_source_record(raw)["genres"] == ["electronic", "pop rock"]
+
+
+def test_normalize_source_record_falls_back_to_dump_tags():
+    raw = {"genres": [], "tags": [{"name": "shoegaze"}, {"name": ""}]}
+
+    assert normalize_source_record(raw)["genres"] == ["shoegaze"]
+
+
 def test_extract_records_respects_limit_and_skips_blank_lines(tmp_path):
     lines = [
         json.dumps({"id": "1", "title": "One"}),
@@ -146,9 +172,7 @@ def test_transform_normalizes_dimensions_and_relationships(records):
         {"id": "GB", "name": "United Kingdom"},
         {"id": "US", "name": "United States"},
     ]
-    assert result["label_list"] == [
-        {"name": "Sub Pop", "musicbrainz_id": "label-1"}
-    ]
+    assert result["label_list"] == [{"name": "Sub Pop", "musicbrainz_id": "label-1"}]
     assert len(result["album_artist_list"]) == 3
     assert len(result["genre_album_list"]) == 3
 

@@ -67,3 +67,9 @@ def test_album_lookup_includes_artist():
     assert "GROUP_CONCAT" in album_query
     assert "Artist ar" in album_query
     assert "FROM Album al" in album_query
+
+
+def test_genre_lookup_only_includes_used_genres():
+    genre_query = OPTION_QUERIES["genres"]
+    assert "JOIN Genre_Album" in genre_query
+    assert "SELECT DISTINCT" in genre_query

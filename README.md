@@ -63,11 +63,15 @@ docker compose exec -T mysql mysql -uroot -pexample music \
 ### 5. Running the Streamlit Interface
 
 ```bash
-docker compose up -d streamlit
+docker compose -f interface/docker-compose.yml up -d --build streamlit
 ```
 
+The Streamlit container connects to the MySQL container started by Astro
+(`music-mysql`, published on `MYSQL_PORT`, default 3307).
+
 Open `http://localhost:8501`. The app provides text search and filters for
-genre, country, label, release year, and average rating.
+genre, country, label, release year, and average rating, plus forms to create
+users and record listening instances.
 
 ### 6. Tests
 

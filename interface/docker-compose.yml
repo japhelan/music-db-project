@@ -1,7 +1,9 @@
+name: music-db-project
+
 services:
   streamlit:
     build:
-      context: ./interface
+      context: .
     container_name: music-streamlit
     environment:
       MYSQL_HOST: host.docker.internal
@@ -13,8 +15,3 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "8501:8501"
-    networks:
-      - music
-
-networks:
-  music:

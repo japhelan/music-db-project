@@ -112,7 +112,13 @@ def build_search_query(
 
 
 OPTION_QUERIES = {
-    "genres": "SELECT id, genre_name FROM Genre ORDER BY genre_name",
+    "genres": """
+        SELECT DISTINCT g.id, g.genre_name
+        FROM Genre g
+        JOIN Genre_Album ga ON ga.genre_id = g.id
+        JOIN Album al ON al.id = ga.album_id
+        ORDER BY g.genre_name
+    """,
     "countries": "SELECT id, name FROM Country ORDER BY name",
     "labels": "SELECT id, name FROM Label ORDER BY name",
     "users": "SELECT id, name FROM `User` ORDER BY name",

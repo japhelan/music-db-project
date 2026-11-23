@@ -46,6 +46,15 @@ def required_text(value: Any, field: str, max_length: int) -> str:
     return value
 
 
+def extract_genre_names(entries: Any) -> list[str]:
+    names = []
+    for entry in as_list(entries):
+        name = entry.get("name") if isinstance(entry, dict) else entry
+        if isinstance(name, str) and name.strip():
+            names.append(name.strip())
+    return names
+
+
 def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
     country_name = None
     for event in as_list(raw.get("release-event-list")):
@@ -54,6 +63,14 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
         area = event.get("area")
         if isinstance(area, dict) and area.get("name"):
             country_name = area["name"]
+            break
+
+    genres = []
+    # Dump records use "genres"/"tags"; search API records use "tag-list";
+    # staged chunks already hold "genres" as plain strings.
+    for key in ("genres", "tags", "tag-list"):
+        genres = extract_genre_names(raw.get(key))
+        if genres:
             break
 
     return {
@@ -74,11 +91,7 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
             for label in [info.get("label")]
             if isinstance(label, dict) and label.get("id") and label.get("name")
         ],
-        "genres": [
-            tag["name"]
-            for tag in as_list(raw.get("tag-list"))
-            if isinstance(tag, dict) and tag.get("name")
-        ],
+        "genres": sorted(set(genres)),
     }
 
 
