@@ -39,7 +39,7 @@ One Airflow DAG, `music_pipeline`, builds the whole database:
 4. `cleanup_staging` - verifies the load, writes an audit manifest to
    `data_acquisition/audit/`, and removes staging.
 5. `generate_synthetic_data` - replaces the seeded synthetic users and their
-   library and listening history (first-listen columns included).
+   library, listening, and rating history (first-listen columns included).
 
 ```bash
 cp .env.example .env
@@ -60,6 +60,7 @@ reads `.env` at startup, so run `astro dev restart` after changing it:
 | `MUSICBRAINZ_CONTACT` | this repo URL | Contact in the download User-Agent |
 | `MUSIC_SYNTHETIC_USERS` | `100` | Synthetic users (0 skips the stage) |
 | `MUSIC_SYNTHETIC_AVG_LIBRARY` / `_AVG_LISTENS` | `40` / `200` | Average library size / listens per user |
+| `MUSIC_SYNTHETIC_RATING_RATE` | `0.4` | Share of listened albums that get a 1-5 rating |
 | `MUSIC_SYNTHETIC_SEED` | unset | Seed for reproducible synthetic data |
 
 Generated users use `@synthetic.example` emails. Each run deletes and replaces

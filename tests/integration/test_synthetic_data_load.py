@@ -34,6 +34,15 @@ def test_populate_loads_consistent_rows_and_is_rerunnable(mysql_engine):
         assert count("SELECT COUNT(*) FROM `User` WHERE email LIKE '%@synthetic.example'") == 5
         assert count("SELECT COUNT(*) FROM Library_Instance") == second["library_instances"]
         assert count("SELECT COUNT(*) FROM Listening_Instance") == second["listening_instances"]
+        assert count("SELECT COUNT(*) FROM Rating") == second["ratings"] > 0
+        assert (
+            count(
+                "SELECT COUNT(*) FROM Rating r JOIN Listening_Instance li "
+                "ON li.user_id = r.user_id AND li.album_id = r.album_id "
+                "AND li.first_listen WHERE r.date_rated < DATE(li.first_listened_at)"
+            )
+            == 0
+        )
         assert (
             count(
                 "SELECT COUNT(*) FROM Listening_Instance "

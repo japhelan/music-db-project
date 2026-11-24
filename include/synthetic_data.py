@@ -1,7 +1,7 @@
 """Seeded synthetic users, library instances and listening instances.
 
 Albums, genres and media come from the ETL-loaded MusicBrainz data; only the
-User, Library_Instance and Listening_Instance tables are generated. All
+User, Library_Instance, Listening_Instance and Rating tables are generated. All
 generated users use SYNTHETIC_EMAIL_DOMAIN so reruns can replace them without
 touching real users.
 
@@ -61,6 +61,11 @@ ZIPF_EXPONENT = 1.0
 FAVORITE_GENRE_SHARE = 0.7
 LIBRARY_LISTEN_SHARE = 0.8
 FAVORITE_RATE = 0.12
+DEFAULT_RATING_RATE = 0.4
+RATING_MEAN = 3.7
+RATING_USER_BIAS_SIGMA = 0.5
+RATING_NOISE_SIGMA = 0.9
+MAX_RATING_DELAY_DAYS = 30
 LIBRARY_SIGMA = 0.6
 LISTENS_SIGMA = 1.0
 WEEKDAY_ACCEPT_RATE = 0.6
@@ -289,6 +294,36 @@ def generate_activity(
     return library_rows, listening_rows
 
 
+def generate_ratings(
+    rng: random.Random,
+    listening_rows: Sequence[tuple],
+    *,
+    rating_rate: float,
+    today: date,
+) -> list[tuple[int, int, int, date]]:
+    """Rate a share of each user's listened albums, as (user, album, score, date).
+
+    Scores are 1-5, skewed upward, with a per-user bias so some users rate
+    harshly and others generously. date_rated is on or after the first listen.
+    """
+    bias: dict[int, float] = {}
+    rows = []
+    for user_id, album_id, _, _, is_first, first_listened_at in listening_rows:
+        if not is_first:
+            continue
+        if user_id not in bias:
+            bias[user_id] = rng.gauss(0, RATING_USER_BIAS_SIGMA)
+        if rng.random() >= rating_rate:
+            continue
+        score = round(rng.gauss(RATING_MEAN + bias[user_id], RATING_NOISE_SIGMA))
+        first_day = first_listened_at.date()
+        date_rated = min(
+            today, first_day + timedelta(days=rng.randint(0, MAX_RATING_DELAY_DAYS))
+        )
+        rows.append((user_id, album_id, max(1, min(5, score)), date_rated))
+    return rows
+
+
 def get_engine() -> Engine:
     url = "mysql+pymysql://{user}:{password}@{host}:{port}/{database}".format(
         user=os.getenv("MYSQL_USER", "root"),
@@ -341,6 +376,7 @@ def populate(
     avg_library: float = 40,
     avg_listens: float = 200,
     history_days: int = 730,
+    rating_rate: float = DEFAULT_RATING_RATE,
     seed: int | None = None,
     today: date | None = None,
 ) -> dict[str, int]:
@@ -386,6 +422,10 @@ def populate(
             history_days=history_days,
         )
 
+        rating_rows = generate_ratings(
+            rng, listening_rows, rating_rate=rating_rate, today=today
+        )
+
         for batch in chunks(library_rows):
             connection.execute(
                 text(
@@ -415,11 +455,23 @@ def populate(
                 ),
                 [dict(zip(columns, row)) for row in batch],
             )
+        for batch in chunks(rating_rows):
+            connection.execute(
+                text(
+                    "INSERT INTO Rating (user_id, album_id, score, date_rated) "
+                    "VALUES (:user_id, :album_id, :score, :date_rated)"
+                ),
+                [
+                    dict(zip(("user_id", "album_id", "score", "date_rated"), row))
+                    for row in batch
+                ],
+            )
 
     summary = {
         "users": len(user_rows),
         "library_instances": len(library_rows),
         "listening_instances": len(listening_rows),
+        "ratings": len(rating_rows),
     }
     LOGGER.info("Generated synthetic data: %s", summary)
     return summary
@@ -431,6 +483,12 @@ def main() -> None:
     parser.add_argument("--avg-library", type=float, default=40)
     parser.add_argument("--avg-listens", type=float, default=200)
     parser.add_argument("--history-days", type=int, default=730)
+    parser.add_argument(
+        "--rating-rate",
+        type=float,
+        default=DEFAULT_RATING_RATE,
+        help="share of listened albums that get a rating (0-1)",
+    )
     parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
@@ -444,6 +502,7 @@ def main() -> None:
                 avg_library=args.avg_library,
                 avg_listens=args.avg_listens,
                 history_days=args.history_days,
+                rating_rate=args.rating_rate,
                 seed=args.seed,
             )
         )

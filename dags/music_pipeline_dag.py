@@ -51,6 +51,7 @@ DATE_END = os.getenv("MUSIC_RELEASES_DATE_END", "")
 SYNTHETIC_USERS = int(os.getenv("MUSIC_SYNTHETIC_USERS", "100"))
 SYNTHETIC_AVG_LIBRARY = float(os.getenv("MUSIC_SYNTHETIC_AVG_LIBRARY", "40"))
 SYNTHETIC_AVG_LISTENS = float(os.getenv("MUSIC_SYNTHETIC_AVG_LISTENS", "200"))
+SYNTHETIC_RATING_RATE = float(os.getenv("MUSIC_SYNTHETIC_RATING_RATE", "0.4"))
 SYNTHETIC_SEED = os.getenv("MUSIC_SYNTHETIC_SEED")
 
 
@@ -135,12 +136,18 @@ def music_pipeline():
     def generate_synthetic_data() -> dict[str, int]:
         """Replace synthetic users and their library/listening history."""
         if SYNTHETIC_USERS <= 0:
-            return {"users": 0, "library_instances": 0, "listening_instances": 0}
+            return {
+                "users": 0,
+                "library_instances": 0,
+                "listening_instances": 0,
+                "ratings": 0,
+            }
         return populate(
             get_engine(),
             users=SYNTHETIC_USERS,
             avg_library=SYNTHETIC_AVG_LIBRARY,
             avg_listens=SYNTHETIC_AVG_LISTENS,
+            rating_rate=SYNTHETIC_RATING_RATE,
             seed=int(SYNTHETIC_SEED) if SYNTHETIC_SEED else None,
         )
 

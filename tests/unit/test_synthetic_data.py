@@ -7,6 +7,7 @@ from include.synthetic_data import (
     AlbumInfo,
     first_listen_flags,
     generate_activity,
+    generate_ratings,
     generate_users,
 )
 
@@ -98,3 +99,31 @@ def test_albums_released_in_future_are_never_used(albums):
     library, listening = run(albums + [future])
     assert all(row[1] != 999 for row in library)
     assert all(row[1] != 999 for row in listening)
+
+
+def test_ratings_follow_listening_history_and_score_rules(albums):
+    _, listening = run(albums, avg_listens=120)
+    first_listen = {
+        (u, a): first_at for u, a, _, _, is_first, first_at in listening if is_first
+    }
+
+    ratings = generate_ratings(
+        random.Random(5), listening, rating_rate=0.5, today=TODAY
+    )
+
+    keys = [(user_id, album_id) for user_id, album_id, _, _ in ratings]
+    assert len(keys) == len(set(keys))
+    assert 0 < len(ratings) < len(first_listen)
+    for user_id, album_id, score, date_rated in ratings:
+        assert 1 <= score <= 5
+        assert date_rated <= TODAY
+        assert date_rated >= first_listen[(user_id, album_id)].date()
+
+
+def test_rating_rate_extremes(albums):
+    _, listening = run(albums)
+    listened = {(u, a) for u, a, *_ in listening}
+
+    assert generate_ratings(random.Random(1), listening, rating_rate=0, today=TODAY) == []
+    everything = generate_ratings(random.Random(1), listening, rating_rate=1, today=TODAY)
+    assert {(u, a) for u, a, _, _ in everything} == listened
