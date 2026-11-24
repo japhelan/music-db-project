@@ -45,6 +45,8 @@ docker compose exec -T mysql mysql -uroot -pexample music \
   < database/migrations/002_add_indexes_and_relationship_constraints.sql
 docker compose exec -T mysql mysql -uroot -pexample music \
   < database/migrations/004_add_listening_first_listen_columns.sql
+docker compose exec -T mysql mysql -uroot -pexample music \
+  < database/migrations/005_widen_album_title.sql
 ```
 
 ### 3. Airflow ETL

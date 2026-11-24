@@ -175,7 +175,9 @@ with st.sidebar:
                 first_listened_at = listened_at
             else:
                 existing = fetch_all(EXISTING_FIRST_LISTEN, (user_id, album_id))
-                first_listened_at = existing[0]["first_listened_at"] if existing else None
+                first_listened_at = (
+                    existing[0]["first_listened_at"] if existing else None
+                )
             new_id = execute_insert(
                 INSERT_LISTENING_INSTANCE,
                 (

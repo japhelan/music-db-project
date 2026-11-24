@@ -190,7 +190,7 @@ def transform_records(
 
     for record in records:
         album_id = required_text(record.get("id"), "musicbrainz_id", 36)
-        title = required_text(record.get("title"), "title", 100)
+        title = required_text(record.get("title"), "title", 255)
 
         country_code = record.get("country")
         if country_code is not None:

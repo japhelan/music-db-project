@@ -298,7 +298,7 @@ def test_transform_normalizes_partial_release_dates(records):
     ("field", "value"),
     [
         ("title", ""),
-        ("title", "x" * 101),
+        ("title", "x" * 256),
         ("id", ""),
         ("id", "x" * 37),
     ],

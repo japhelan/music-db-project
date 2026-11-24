@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS Artist (
 
 CREATE TABLE IF NOT EXISTS Album (  
     id INT NOT NULL AUTO_INCREMENT,
-    title VARCHAR(100) NOT NULL,
+    title VARCHAR(255) NOT NULL,
     label_id INT,
     release_date DATE,
     musicbrainz_id CHAR(36) UNIQUE,
