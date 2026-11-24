@@ -68,6 +68,23 @@ PREPARE migration FROM @statement;
 EXECUTE migration;
 DEALLOCATE PREPARE migration;
 
+-- odd index for q2
+SET @idx_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = @table_schema
+      AND TABLE_NAME = 'Album'
+      AND INDEX_NAME = 'idx_album_release_title'
+);
+SET @statement = IF(
+    @idx_exists = 0,
+    'CREATE INDEX idx_album_release_title ON Album (release_date DESC, title ASC)',
+    'SELECT 1'
+);
+PREPARE migration FROM @statement;
+EXECUTE migration;
+DEALLOCATE PREPARE migration;
+
 
 UPDATE Album_Artist SET is_primary = FALSE WHERE is_primary IS NULL;
 UPDATE Genre_Album SET is_primary = FALSE WHERE is_primary IS NULL;
