@@ -21,3 +21,7 @@ Listening instance will have
 - Listening History
 
 For now, songs can only have 1 genre, while albums can have multiple
+
+# Indexing
+
+Standard Indexes (bcos of Keys) - primary and foreign keys

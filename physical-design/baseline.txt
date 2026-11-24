@@ -1,19 +1,82 @@
 query
 Q1: albums by The Beatles
 EXPLAIN
--> Nested loop inner join  (cost=109799 rows=135589) (actual time=0.0775..28 rows=754 loops=1)
-    -> Nested loop inner join  (cost=62343 rows=135589) (actual time=0.0722..27.1 rows=754 loops=1)
-        -> Filter: (ar.`name` = 'The Beatles')  (cost=24439 rows=24143) (actual time=0.063..27 rows=1 loops=1)
-            -> Table scan on ar  (cost=24439 rows=241425) (actual time=0.0407..19.1 rows=242167 loops=1)
-        -> Covering index lookup on aa using PRIMARY (artist_id=ar.id)  (cost=1.01 rows=5.62) (actual time=0.00817..0.0738 rows=754 loops=1)
-    -> Single-row index lookup on al using PRIMARY (id=aa.album_id)  (cost=0.25 rows=1) (actual time=0.00104..0.00106 rows=1 loops=754)
+-> Nested loop inner join  (cost=105004 rows=135589) (actual time=0.107..39.9 rows=754 loops=1)
+    -> Nested loop inner join  (cost=57548 rows=135589) (actual time=0.0885..38.2 rows=754 loops=1)
+        -> Filter: (ar.`name` = 'The Beatles')  (cost=24439 rows=24143) (actual time=0.0761..38 rows=1 loops=1)
+            -> Table scan on ar  (cost=24439 rows=241425) (actual time=0.0378..27.9 rows=242167 loops=1)
+        -> Covering index lookup on aa using PRIMARY (artist_id=ar.id)  (cost=0.81 rows=5.62) (actual time=0.0113..0.157 rows=754 loops=1)
+    -> Single-row index lookup on al using PRIMARY (id=aa.album_id)  (cost=0.25 rows=1) (actual time=0.00198..0.002 rows=1 loops=754)
 
 query
 Q2: 10 most recent releases
 EXPLAIN
--> Limit: 10 row(s)  (cost=95310 rows=10) (actual time=204..204 rows=10 loops=1)
-    -> Sort: Album.release_date DESC, Album.title, limit input to 10 row(s) per chunk  (cost=95310 rows=939398) (actual time=204..204 rows=10 loops=1)
-        -> Table scan on Album  (cost=95310 rows=939398) (actual time=0.0264..139 rows=1e+6 loops=1)
+-> Limit: 10 row(s)  (cost=95310 rows=10) (actual time=199..199 rows=10 loops=1)
+    -> Sort: Album.release_date DESC, Album.title, limit input to 10 row(s) per chunk  (cost=95310 rows=939398) (actual time=199..199 rows=10 loops=1)
+        -> Table scan on Album  (cost=95310 rows=939398) (actual time=0.0215..138 rows=1e+6 loops=1)
+
+query
+Q3: albums on same label as elliot smith 
+EXPLAIN
+-> Left hash join (ar.id = aa.artist_id)  (cost=40.5e+9 rows=405e+9) (actual time=57.8..135 rows=1991 loops=1)
+    -> Nested loop left join  (cost=727842 rows=1.68e+6) (actual time=26..88.6 rows=1991 loops=1)
+        -> Nested loop inner join  (cost=560030 rows=1.6e+6) (actual time=25.5..28.5 rows=1928 loops=1)
+            -> Filter: (`<subquery2>`.label_id is not null)  (cost=123357..0.00908 rows=135588) (actual time=25.2..25.2 rows=9 loops=1)
+                -> Table scan on <subquery2>  (cost=123358..125055 rows=135589) (actual time=25.2..25.2 rows=9 loops=1)
+                    -> Materialize with deduplication  (cost=123358..123358 rows=135589) (actual time=25.2..25.2 rows=9 loops=1)
+                        -> Filter: (al.label_id is not null)  (cost=109799 rows=135589) (actual time=0.139..25.2 rows=53 loops=1)
+                            -> Nested loop inner join  (cost=109799 rows=135589) (actual time=0.138..25.1 rows=130 loops=1)
+                                -> Nested loop inner join  (cost=62343 rows=135589) (actual time=0.133..25 rows=130 loops=1)
+                                    -> Filter: (ar.`name` = 'Elliott Smith')  (cost=24439 rows=24143) (actual time=0.0475..24.9 rows=1 loops=1)
+                                        -> Table scan on ar  (cost=24439 rows=241425) (actual time=0.0457..18.1 rows=242167 loops=1)
+                                    -> Filter: (aa.album_id is not null)  (cost=1.01 rows=5.62) (actual time=0.0852..0.108 rows=130 loops=1)
+                                        -> Covering index lookup on aa using PRIMARY (artist_id=ar.id)  (cost=1.01 rows=5.62) (actual time=0.0849..0.103 rows=130 loops=1)
+                                -> Single-row index lookup on al using PRIMARY (id=aa.album_id)  (cost=0.25 rows=1) (actual time=0.00119..0.0012 rows=1 loops=130)
+            -> Index lookup on Album using label_id (label_id=`<subquery2>`.label_id)  (cost=400023 rows=11.8) (actual time=0.0727..0.365 rows=214 loops=9)
+        -> Covering index lookup on aa using album_id (album_id=Album.id)  (cost=1.01 rows=1.05) (actual time=0.0309..0.031 rows=1.03 loops=1928)
+    -> Hash
+        -> Table scan on ar  (cost=1976 rows=241425) (actual time=0.0361..18.7 rows=242167 loops=1)
+
+query
+Q4: ambient techno albums by artist
+EXPLAIN
+-> Table scan on <temporary>  (actual time=0.757..0.758 rows=22 loops=1)
+    -> Aggregate using temporary table  (actual time=0.756..0.756 rows=22 loops=1)
+        -> Nested loop left join  (cost=111 rows=35.2) (actual time=0.0243..0.727 rows=43 loops=1)
+            -> Nested loop left join  (cost=99.1 rows=35.2) (actual time=0.0227..0.651 rows=43 loops=1)
+                -> Nested loop inner join  (cost=62 rows=33.6) (actual time=0.0209..0.623 rows=35 loops=1)
+                    -> Nested loop inner join  (cost=50.3 rows=33.6) (actual time=0.0132..0.573 rows=35 loops=1)
+                        -> Nested loop inner join  (cost=14.9 rows=32) (actual time=0.00933..0.0747 rows=32 loops=1)
+                            -> Filter: (ag.album_id is not null)  (cost=3.74 rows=32) (actual time=0.00513..0.00879 rows=32 loops=1)
+                                -> Covering index lookup on ag using PRIMARY (genre_id='4990')  (cost=3.74 rows=32) (actual time=0.00475..0.00675 rows=32 loops=1)
+                            -> Single-row covering index lookup on al using PRIMARY (id=ag.album_id)  (cost=0.253 rows=1) (actual time=0.00195..0.00196 rows=1 loops=32)
+                        -> Covering index lookup on aa using album_id (album_id=ag.album_id)  (cost=1 rows=1.05) (actual time=0.0153..0.0155 rows=1.09 loops=32)
+                    -> Single-row index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.253 rows=1) (actual time=0.00131..0.00132 rows=1 loops=35)
+                -> Covering index lookup on aa using album_id (album_id=ag.album_id)  (cost=1 rows=1.05) (actual time=530e-6..686e-6 rows=1.23 loops=35)
+            -> Single-row covering index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.241 rows=1) (actual time=0.00167..0.00169 rows=1 loops=43)
+
+query
+Q5: multi-listen albums
+EXPLAIN
+-> Limit: 5 row(s)  (actual time=659..659 rows=5 loops=1)
+    -> Sort: average_rating DESC, listen_count DESC, limit input to 5 row(s) per chunk  (actual time=659..659 rows=5 loops=1)
+        -> Table scan on <temporary>  (actual time=659..659 rows=1651 loops=1)
+            -> Aggregate using temporary table  (actual time=658..658 rows=1651 loops=1)
+                -> Nested loop left join  (cost=22.1e+6 rows=7.15e+6) (actual time=531..609 rows=146242 loops=1)
+                    -> Nested loop left join  (cost=11.8e+6 rows=1.33e+6) (actual time=531..553 rows=2387 loops=1)
+                        -> Nested loop left join  (cost=9.06e+6 rows=984969) (actual time=531..550 rows=1651 loops=1)
+                            -> Nested loop left join  (cost=7.64e+6 rows=984969) (actual time=531..547 rows=1651 loops=1)
+                                -> Table scan on mla  (cost=2.47e+6..2.48e+6 rows=939231) (actual time=531..531 rows=1479 loops=1)
+                                    -> Materialize CTE multi_listen_albums  (cost=2.47e+6..2.47e+6 rows=939231) (actual time=531..531 rows=1479 loops=1)
+                                        -> Filter: (count(li.user_id) > 1)  (cost=2.37e+6 rows=939231) (actual time=0.0721..531 rows=1479 loops=1)
+                                            -> Group aggregate: count(li.user_id)  (cost=2.37e+6 rows=939231) (actual time=0.0285..508 rows=1e+6 loops=1)
+                                                -> Nested loop left join  (cost=1.87e+6 rows=5.06e+6) (actual time=0.0261..423 rows=1.02e+6 loops=1)
+                                                    -> Index scan on Album using PRIMARY  (cost=95310 rows=939398) (actual time=0.0211..85.8 rows=1e+6 loops=1)
+                                                    -> Index lookup on li using album_id (album_id=Album.id)  (cost=1.35 rows=5.39) (actual time=263e-6..269e-6 rows=0.0221 loops=1e+6)
+                                -> Covering index lookup on aa using album_id (album_id=mla.album_id)  (cost=1 rows=1.05) (actual time=0.0108..0.0109 rows=1.11 loops=1479)
+                            -> Single-row index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.25 rows=1) (actual time=0.00134..0.00135 rows=0.995 loops=1651)
+                        -> Index lookup on r using album_id (album_id=mla.album_id)  (cost=0.481 rows=1.35) (actual time=0.00127..0.00152 rows=0.962 loops=1651)
+                    -> Index lookup on li using album_id (album_id=mla.album_id)  (cost=1.35 rows=5.39) (actual time=0.0024..0.0217 rows=61.3 loops=2387)
 
 Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
 Album	0	PRIMARY	1	id	A	939231	NULL	NULL		BTREE			YES	NULL
@@ -23,3 +86,24 @@ Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_par
 Artist	0	PRIMARY	1	id	A	241137	NULL	NULL		BTREE			YES	NULL
 Artist	0	uq_artist_musicbrainz_id	1	musicbrainz_id	A	233724	NULL	NULL	YES	BTREE			YES	NULL
 Artist	1	country_id	1	country_id	A	216	NULL	NULL	YES	BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Album_Artist	0	PRIMARY	1	artist_id	A	186594	NULL	NULL		BTREE			YES	NULL
+Album_Artist	0	PRIMARY	2	album_id	A	1047723	NULL	NULL		BTREE			YES	NULL
+Album_Artist	1	album_id	1	album_id	A	999285	NULL	NULL		BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Genre_Album	0	PRIMARY	1	genre_id	A	6247	NULL	NULL		BTREE			YES	NULL
+Genre_Album	0	PRIMARY	2	album_id	A	140800	NULL	NULL		BTREE			YES	NULL
+Genre_Album	1	album_id	1	album_id	A	69636	NULL	NULL		BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Listening_Instance	0	PRIMARY	1	id	A	22069	NULL	NULL		BTREE			YES	NULL
+Listening_Instance	1	album_id	1	album_id	A	4096	NULL	NULL		BTREE			YES	NULL
+Listening_Instance	1	user_id	1	user_id	A	101	NULL	NULL		BTREE			YES	NULL
+Listening_Instance	1	medium_id	1	medium_id	A	11	NULL	NULL	YES	BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Rating	0	PRIMARY	1	id	A	2453	NULL	NULL		BTREE			YES	NULL
+Rating	0	user_id	1	user_id	A	100	NULL	NULL		BTREE			YES	NULL
+Rating	0	user_id	2	album_id	A	2453	NULL	NULL		BTREE			YES	NULL
+Rating	1	album_id	1	album_id	A	1821	NULL	NULL		BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+User	0	PRIMARY	1	id	A	101	NULL	NULL		BTREE			YES	NULL
+User	0	email	1	email	A	101	NULL	NULL		BTREE			YES	NULL
