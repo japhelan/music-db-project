@@ -1,8 +1,6 @@
-import json
 import logging
 import tarfile
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import pycountry
@@ -119,27 +117,22 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def extract_records(source_path: Path, max_records: int) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    with tarfile.open(source_path, "r:xz") as tar:
-        for member in tar:
-            if member.isfile():
-                file = tar.extractfile(member)
-                if file:
-                    for line in file:
-                        if len(records) == max_records:
-                            break
-                        if line.strip():
-                            try:
-                                raw = json.loads(line.decode("utf-8"))
-                            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                                LOGGER.warning("Skipping invalid JSONL record: %s", exc)
-                                continue
-                            if isinstance(raw, dict):
-                                records.append(normalize_source_record(raw))
-            if len(records) == max_records:
-                break
-    return records
+# Plain-text files that ship alongside mbdump/ in MusicBrainz dump archives.
+ARCHIVE_METADATA_FILES = frozenset(
+    {
+        "TIMESTAMP",
+        "COPYING",
+        "COPYING-PDDL",
+        "README",
+        "REPLICATION_SEQUENCE",
+        "SCHEMA_SEQUENCE",
+        "JSON_DUMPS_SCHEMA_NUMBER",
+    }
+)
+
+
+def is_data_member(member: tarfile.TarInfo) -> bool:
+    return member.isfile() and member.name not in ARCHIVE_METADATA_FILES
 
 
 def normalize_country_code(value: Any) -> str | None:

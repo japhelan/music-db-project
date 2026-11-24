@@ -3,14 +3,15 @@
 ## Overview
 
 This project builds a MySQL music database from MusicBrainz release data.
-Airflow extracts release records, normalizes artists, labels, countries,
-albums, genres, and relationships, and loads them into the database.
+A single Airflow pipeline acquires the release data, normalizes artists,
+labels, countries, albums, genres, and relationships, loads them into the
+database, and generates synthetic listening history.
 
 ## Repository Structure
 
-- `dags/` - Airflow DAG definitions
-- `include/` - shared ETL Python functions
-- `data_acquisition/` - MusicBrainz collectors and source data
+- `dags/` - the `music_pipeline` Airflow DAG
+- `include/` - pipeline code: acquisition, schema setup, ETL, synthetic data
+- `data_acquisition/` - local dump (`raw/`), staging, and audit output
 - `notebooks/` - exploratory data notebooks
 - `database/` - MySQL schema and migrations
 - `queries/` - SQL query exercises
@@ -22,49 +23,64 @@ albums, genres, and relationships, and loads them into the database.
 
 ## Reproducing This Project
 
-### 1. Data Acquisition
+### 1. Run the Pipeline
+
+One Airflow DAG, `music_pipeline`, builds the whole database:
+
+1. `setup_database` - applies `database/schema.sql` and every migration
+   (idempotent, safe to rerun).
+2. `stage_archive` - streams the MusicBrainz release dump, keeps releases in the
+   date range (default: all years), and writes JSONL chunks. It uses
+   `data_acquisition/raw/release.tar.xz` when present; otherwise it streams the
+   latest official dump from MusicBrainz (~23 GB, nothing saved to disk). A
+   filtered pass over the whole dump takes hours; set
+   `MUSIC_RELEASES_MAX_RECORDS` for a quick trial.
+3. `load_chunk_task` - loads each chunk in its own idempotent transaction.
+4. `cleanup_staging` - verifies the load, writes an audit manifest to
+   `data_acquisition/audit/`, and removes staging.
+5. `generate_synthetic_data` - replaces the seeded synthetic users and their
+   library and listening history (first-listen columns included).
 
 ```bash
 cp .env.example .env
 python -m pip install -r requirements-dev.txt
-python -m data_acquisition.musicbrainz_collector
+astro dev start          # Airflow + the MySQL container (db_music connection)
+astro dev run dags trigger music_pipeline
 ```
 
-### 2. Database Setup
+Configure runs with environment variables in `.env` (all optional). Astro only
+reads `.env` at startup, so run `astro dev restart` after changing it:
 
-Use the same credentials in `docker-compose.override.yml`,
-`airflow_settings.yaml`, and `init_airflow.sh`.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MUSIC_RELEASES_SOURCE` | `data_acquisition/raw/release.tar.xz` | Local archive; downloaded when missing |
+| `MUSIC_RELEASES_DATE_START` / `_END` | empty (all years) | Inclusive release date window, e.g. `2018-01-01` / `2018-12-31` |
+| `MUSIC_RELEASES_MAX_RECORDS` | `1000000` | Cap on matching releases (0 = no cap); the task log warns when it is hit |
+| `MUSIC_RELEASES_CHUNK_SIZE` | `5000` | Releases per chunk |
+| `MUSICBRAINZ_CONTACT` | this repo URL | Contact in the download User-Agent |
+| `MUSIC_SYNTHETIC_USERS` | `100` | Synthetic users (0 skips the stage) |
+| `MUSIC_SYNTHETIC_AVG_LIBRARY` / `_AVG_LISTENS` | `40` / `200` | Average library size / listens per user |
+| `MUSIC_SYNTHETIC_SEED` | unset | Seed for reproducible synthetic data |
+
+Generated users use `@synthetic.example` emails. Each run deletes and replaces
+only those users and their rating/library/listening rows, so real users are
+untouched.
+
+The synthetic stage can also be run on its own against any loaded database:
 
 ```bash
-docker compose up -d mysql
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < database/schema.sql
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < database/migrations/001_add_artist_musicbrainz_id.sql
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < database/migrations/002_add_indexes_and_relationship_constraints.sql
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < database/migrations/004_add_listening_first_listen_columns.sql
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < database/migrations/005_widen_album_title.sql
+MYSQL_HOST=127.0.0.1 MYSQL_PORT=3307 MYSQL_PASSWORD=example \
+  python -m include.synthetic_data --users 200 --seed 42
 ```
 
-### 3. Airflow ETL
-
-The `music_releases_test_etl` DAG reads `data_acquisition/raw/release.tar.xz`,
-normalizes up to `MAX_RECORDS`, and loads countries, labels, artists, albums,
-genres, and relationships. Mount the raw data directory into the Airflow
-container and configure the `db_music` MySQL connection before triggering the
-DAG.
-
-### 4. Running the Query Workload
+### 2. Running the Query Workload
 
 ```bash
 docker compose exec -T mysql mysql -uroot -pexample music \
   < queries/test_basics.sql
 ```
 
-### 5. Running the Streamlit Interface
+### 3. Running the Streamlit Interface
 
 ```bash
 docker compose -f interface/docker-compose.yml up -d --build streamlit
@@ -78,7 +94,7 @@ genre, country, label, release year, and average rating, plus forms to create
 users and record listening instances. Listening history shows first-listen
 flags/dates and per-user listen counts; album search shows total listens.
 
-### 6. Tests
+### 4. Tests
 
 Unit and DAG tests do not require Docker or a database:
 

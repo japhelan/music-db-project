@@ -30,6 +30,6 @@ echo ""
 echo "To run Airflow commands for this project, use:"
 echo "  cd $(pwd)"
 echo "  export AIRFLOW_HOME=$(pwd)  # host only; do not put this in .env (astro loads .env into the containers)"
-echo "  airflow dags test music_releases_test_etl"
+echo "  airflow dags test music_pipeline"
 
 

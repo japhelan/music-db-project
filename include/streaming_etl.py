@@ -10,7 +10,6 @@ import logging
 import os
 import re
 import shutil
-import tarfile
 import uuid
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -18,10 +17,18 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 
-from include.etl import normalize_source_record, transform_records
+from include.acquisition import (
+    DateRange,
+    date_in_range,
+    open_release_archive,
+    resolve_source,
+    year_prefilter,
+)
+from include.etl import is_data_member, normalize_source_record, transform_records
 
 LOGGER = logging.getLogger(__name__)
 
+SCAN_LOG_INTERVAL = 500_000
 CHUNK_PATTERN = "chunk-*.jsonl"
 MANIFEST_NAME = "manifest.json"
 ID_TABLES = {
@@ -56,17 +63,24 @@ def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
 
 
 def iter_source_records(
-    source_path: Path,
+    source: str | Path,
     max_records: int | None = None,
     stats: dict[str, int] | None = None,
+    date_range: DateRange | None = None,
 ) -> Iterator[dict[str, Any]]:
-    """Stream normalized records from the tar.xz archive, one line at a time."""
+    """Stream normalized records from a local or remote tar.xz release dump.
+
+    With `date_range`, only releases whose date falls inside it are yielded and
+    max_records counts those matches.
+    """
     stats = stats if stats is not None else {}
     stats.setdefault("invalid_json", 0)
+    stats.setdefault("scanned", 0)
+    prefilter = year_prefilter(date_range)
     yielded = 0
-    with tarfile.open(source_path, "r:xz") as tar:
+    with open_release_archive(str(source)) as tar:
         for member in tar:
-            if not member.isfile():
+            if not is_data_member(member):
                 continue
             file = tar.extractfile(member)
             if not file:
@@ -77,15 +91,27 @@ def iter_source_records(
                         return
                     if not line.strip():
                         continue
+                    stats["scanned"] += 1
+                    if stats["scanned"] % SCAN_LOG_INTERVAL == 0:
+                        LOGGER.info(
+                            "Scanned %s releases, matched %s",
+                            f"{stats['scanned']:,}",
+                            f"{yielded:,}",
+                        )
+                    if prefilter and not prefilter.search(line):
+                        continue
                     try:
                         raw = json.loads(line.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                         stats["invalid_json"] += 1
                         LOGGER.warning("Skipping invalid JSONL record: %s", exc)
                         continue
-                    if isinstance(raw, dict):
-                        yielded += 1
-                        yield normalize_source_record(raw)
+                    if not isinstance(raw, dict):
+                        continue
+                    if date_range and not date_in_range(raw.get("date"), date_range):
+                        continue
+                    yielded += 1
+                    yield normalize_source_record(raw)
 
 
 def batched(records: Iterable[dict[str, Any]], size: int) -> Iterator[list[dict]]:
@@ -130,15 +156,20 @@ def clear_staging(run_dir: Path) -> None:
 
 
 def stage_chunks(
-    source_path: Path,
+    source_path: Path | None,
     run_dir: Path,
     chunk_size: int,
     max_records: int | None = None,
+    date_range: DateRange | None = None,
 ) -> dict[str, Any]:
-    """Stream the archive into fixed-size JSONL chunks and write a manifest."""
+    """Stream the dump into fixed-size JSONL chunks and write a manifest.
+
+    Uses `source_path` when it exists, otherwise streams the latest official dump.
+    """
     if chunk_size < 1:
         raise ValueError("chunk_size must be positive")
 
+    source = resolve_source(source_path)
     clear_staging(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -147,7 +178,9 @@ def stage_chunks(
     rejected = 0
 
     for index, batch in enumerate(
-        batched(iter_source_records(source_path, max_records, stats), chunk_size),
+        batched(
+            iter_source_records(source, max_records, stats, date_range), chunk_size
+        ),
         start=1,
     ):
         valid, batch_rejected = split_valid_records(batch)
@@ -163,13 +196,17 @@ def stage_chunks(
         )
         chunks.append({"path": str(chunk_path), "records": len(valid)})
 
+    staged = sum(chunk["records"] for chunk in chunks)
     manifest = {
-        "source": str(source_path),
+        "source": source,
+        "date_range": list(date_range) if date_range else None,
         "chunk_size": chunk_size,
         "max_records": max_records,
+        "records_scanned": stats.get("scanned", 0),
         "chunks": chunks,
-        "records_staged": sum(chunk["records"] for chunk in chunks),
+        "records_staged": staged,
         "records_rejected": rejected,
+        "truncated": bool(max_records) and staged + rejected >= max_records,
         "invalid_json_lines": stats.get("invalid_json", 0),
     }
     write_json_atomic(run_dir / MANIFEST_NAME, manifest)

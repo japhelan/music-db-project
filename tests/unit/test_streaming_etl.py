@@ -7,16 +7,32 @@ import pytest
 from include.streaming_etl import finalize_run, stage_chunks, write_atomic
 
 
-def make_archive(path, lines):
-    payload = "\n".join(lines).encode("utf-8")
+def make_archive(path, lines, extra_files=None):
+    members = {**(extra_files or {}), "releases.jsonl": "\n".join(lines)}
     with tarfile.open(path, "w:xz") as archive:
-        info = tarfile.TarInfo("releases.jsonl")
-        info.size = len(payload)
-        archive.addfile(info, io.BytesIO(payload))
+        for name, text in members.items():
+            payload = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
 
 
 def release(index, **overrides):
     return json.dumps({"id": f"album-{index}", "title": f"T{index}", **overrides})
+
+
+def test_stage_chunks_ignores_archive_metadata_files(tmp_path):
+    archive = tmp_path / "releases.tar.xz"
+    make_archive(
+        archive,
+        [release(1), release(2)],
+        extra_files={"TIMESTAMP": "2026-11-07 10:52:24+00\n", "README": "not json\n"},
+    )
+
+    manifest = stage_chunks(archive, tmp_path / "run", chunk_size=10)
+
+    assert manifest["records_staged"] == 2
+    assert manifest["invalid_json_lines"] == 0
 
 
 def test_stage_chunks_splits_rejects_bad_records_and_leaves_no_temp_files(tmp_path):

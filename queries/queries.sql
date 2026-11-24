@@ -1,13 +1,13 @@
 -- Example queries for using the database
 
--- Find all albums by The Beatles
+-- Find all releases by The Beatles
 SELECT *
 FROM Album AS al
 LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
 WHERE ar.name = 'The Beatles'
 
--- Find 10 Most Recent Dream Pop Releases this one might need fix
+-- Find 10 Most Recent Dream Pop Releases
 SELECT al.title, al.release_date, ar.name AS artist_name
 FROM Album AS al
 LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
@@ -35,3 +35,14 @@ WHERE label_id IN (
     SELECT label_id
     FROM elliott_smith_albums
 );
+
+-- Find label  with most releases
+
+SELECT al.label_id, l.name, COUNT(*) AS release_count
+FROM Album AS al
+JOIN Label AS l ON l.id = al.label_id
+WHERE l.name <> '[no label]'
+GROUP BY al.label_id, l.name
+ORDER BY release_count DESC
+LIMIT 1;
+

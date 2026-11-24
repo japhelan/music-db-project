@@ -4,18 +4,6 @@ import pytest
 from sqlalchemy import create_engine, text
 from testcontainers.community.mysql import MySqlContainer
 
-from airflow.models import DagBag
-
-
-DAG_ID = "music_releases_test_etl"
-
-
-@pytest.fixture(scope="module")
-def dag():
-    dag_bag = DagBag(dag_folder="dags", include_examples=False)
-    assert not dag_bag.import_errors, dag_bag.import_errors
-    return dag_bag.dags[DAG_ID]
-
 
 @pytest.fixture(scope="module")
 def mysql_engine():
