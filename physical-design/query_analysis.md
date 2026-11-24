@@ -1,4 +1,3 @@
-
 # Query Analysis
 
 ## Q1: albums by The Beatles
@@ -20,7 +19,31 @@
 
 **Change**:
 
-- Create view(s) that pre-join bridge tables to save time. Will be useful for all queries involving direct searching for albums/artists/genres/etc.
+- create index on artist name
+
+**New Plan**:
+
+- uses artist name index instead of table scan, going from 39.9ms to 2.3ms
+
+## Q2: 10 most recent releases
+
+**Execution**:
+
+-> Limit: 10 row(s)  (cost=95310 rows=10) (actual time=199..199 rows=10 loops=1)
+    -> Sort: Album.release_date DESC, Album.title, limit input to 10 row(s) per chunk  (cost=95310 rows=939398) (actual time=199..199 rows=10 loops=1)
+        -> Table scan on Album  (cost=95310 rows=939398) (actual time=0.0215..138 rows=1e+6 loops=1)
+
+**Interpretation**:
+
+- just a table scan with limit, no index, 199ms
+
+**Change:**
+
+- composite index of release date and title? is this worth it overall I am not sure
+
+**New Plan**:
+
+- uses the composite index, 0.0175ms completion time
 
 # Q3: albums on same label as elliot smith
 
@@ -45,13 +68,41 @@
     -> Hash
         -> Table scan on ar  (cost=1976 rows=241425) (actual time=0.0361..18.7 rows=242167 loops=1)
 
-**Interpretation**
+**Interpretation:**
 
-- uses hash join for artist and album artist
+- Tons of joins and multiple table scans. 135ms to complete
 
-Fields to consider making indexes on
+**Change**:
 
-- Release Date?
-- Artist Name
-- composite indexes involving user_id
-  - date_added for recent things,
+- can also use artist_name index to prevent another table scan
+
+**New** **Plan**:
+
+- only table scans once (compared to three initially), 23.3ms
+
+## Q4: ambient techno albums by artist
+
+**Execution**:
+
+Table scan on <temporary></temporary>  (actual time=0.757..0.758 rows=22 loops=1)
+    -> Aggregate using temporary table  (actual time=0.756..0.756 rows=22 loops=1)
+        -> Nested loop left join  (cost=111 rows=35.2) (actual time=0.0243..0.727 rows=43 loops=1)
+            -> Nested loop left join  (cost=99.1 rows=35.2) (actual time=0.0227..0.651 rows=43 loops=1)
+                -> Nested loop inner join  (cost=62 rows=33.6) (actual time=0.0209..0.623 rows=35 loops=1)
+                    -> Nested loop inner join  (cost=50.3 rows=33.6) (actual time=0.0132..0.573 rows=35 loops=1)
+                        -> Nested loop inner join  (cost=14.9 rows=32) (actual time=0.00933..0.0747 rows=32 loops=1)
+                            -> Filter: (ag.album_id is not null)  (cost=3.74 rows=32) (actual time=0.00513..0.00879 rows=32 loops=1)
+                                -> Covering index lookup on ag using PRIMARY (genre_id='4990')  (cost=3.74 rows=32) (actual time=0.00475..0.00675 rows=32 loops=1)
+                            -> Single-row covering index lookup on al using PRIMARY (id=ag.album_id)  (cost=0.253 rows=1) (actual time=0.00195..0.00196 rows=1 loops=32)
+                        -> Covering index lookup on aa using album_id (album_id=ag.album_id)  (cost=1 rows=1.05) (actual time=0.0153..0.0155 rows=1.09 loops=32)
+                    -> Single-row index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.253 rows=1) (actual time=0.00131..0.00132 rows=1 loops=35)
+                -> Covering index lookup on aa using album_id (album_id=ag.album_id)  (cost=1 rows=1.05) (actual time=530e-6..686e-6 rows=1.23 loops=35)
+            -> Single-row covering index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.241 rows=1) (actual time=0.00167..0.00169 rows=1 loops=43)
+
+**Interpretation**:
+
+- only uses 1 table scan, joins everything and then uses most primary indexes (0.758ms)
+
+**Change**:
+
+- already pretty good and utilizes the auto created indexes. No direct change needed imo
