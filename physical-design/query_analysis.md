@@ -1,5 +1,7 @@
 # Query Analysis
 
+**NOTE: Q1 - Q5 were completed on a database of ~1,000,000 albums.**
+
 ## Q1: albums by The Beatles
 
 **Execution**:
@@ -106,3 +108,39 @@ Table scan on <temporary></temporary>  (actual time=0.757..0.758 rows=22 loops=1
 **Change**:
 
 - already pretty good and utilizes the auto created indexes. No direct change needed imo
+
+## Q5: multi-listen albums
+
+**Execution**:
+
+-> Limit: 5 row(s)  (actual time=659..659 rows=5 loops=1)
+    -> Sort: average_rating DESC, listen_count DESC, limit input to 5 row(s) per chunk  (actual time=659..659 rows=5 loops=1)
+        -> Table scan on <temporary></temporary>  (actual time=659..659 rows=1651 loops=1)
+            -> Aggregate using temporary table  (actual time=658..658 rows=1651 loops=1)
+                -> Nested loop left join  (cost=22.1e+6 rows=7.15e+6) (actual time=531..609 rows=146242 loops=1)
+                    -> Nested loop left join  (cost=11.8e+6 rows=1.33e+6) (actual time=531..553 rows=2387 loops=1)
+                        -> Nested loop left join  (cost=9.06e+6 rows=984969) (actual time=531..550 rows=1651 loops=1)
+                            -> Nested loop left join  (cost=7.64e+6 rows=984969) (actual time=531..547 rows=1651 loops=1)
+                                -> Table scan on mla  (cost=2.47e+6..2.48e+6 rows=939231) (actual time=531..531 rows=1479 loops=1)
+                                    -> Materialize CTE multi_listen_albums  (cost=2.47e+6..2.47e+6 rows=939231) (actual time=531..531 rows=1479 loops=1)
+                                        -> Filter: (count(li.user_id) > 1)  (cost=2.37e+6 rows=939231) (actual time=0.0721..531 rows=1479 loops=1)
+                                            -> Group aggregate: count(li.user_id)  (cost=2.37e+6 rows=939231) (actual time=0.0285..508 rows=1e+6 loops=1)
+                                                -> Nested loop left join  (cost=1.87e+6 rows=5.06e+6) (actual time=0.0261..423 rows=1.02e+6 loops=1)
+                                                    -> Index scan on Album using PRIMARY  (cost=95310 rows=939398) (actual time=0.0211..85.8 rows=1e+6 loops=1)
+                                                    -> Index lookup on li using album_id (album_id=Album.id)  (cost=1.35 rows=5.39) (actual time=263e-6..269e-6 rows=0.0221 loops=1e+6)
+                                -> Covering index lookup on aa using album_id (album_id=mla.album_id)  (cost=1 rows=1.05) (actual time=0.0108..0.0109 rows=1.11 loops=1479)
+                            -> Single-row index lookup on ar using PRIMARY (id=aa.artist_id)  (cost=0.25 rows=1) (actual time=0.00134..0.00135 rows=0.995 loops=1651)
+                        -> Index lookup on r using album_id (album_id=mla.album_id)  (cost=0.481 rows=1.35) (actual time=0.00127..0.00152 rows=0.962 loops=1651)
+                    -> Index lookup on li using album_id (album_id=mla.album_id)  (cost=1.35 rows=5.39) (actual time=0.0024..0.0217 rows=61.3 loops=2387)
+
+**Interpretation**:
+
+Once it gets to the album table lots of indexes are used, however initial aggregation and joining uses multiple table scans
+
+**Change**:
+
+- maybe just write the query better
+
+**New** **Plan**:
+
+- cte has 4096 rows instead of roughly one million. now finishes in 11.4ms

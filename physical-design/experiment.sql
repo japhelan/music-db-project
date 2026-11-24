@@ -69,6 +69,22 @@ GROUP BY mla.album_id, mla.title, mla.release_date, ar.name
 ORDER BY AVG(r.score) DESC, COUNT(li.user_id) DESC
 LIMIT 5;
 
+SELECT 'Q5.5: multi-listen albums revisited' AS query;
+EXPLAIN ANALYZE
+WITH listen_counts AS (
+    SELECT album_id, COUNT(*) AS listen_count
+    FROM Listening_Instance
+    GROUP BY album_id
+    HAVING COUNT(*) > 1
+)
+SELECT li.album_id, li.listen_count, al.title, ar.name AS artist_name, AVG(r.score) AS average_rating
+FROM listen_counts as li JOIN Album AS al ON al.id = li.album_id
+JOIN Album_Artist AS aa ON aa.album_id = li.album_id
+JOIN Artist AS ar ON ar.id = aa.artist_id
+JOIN Rating AS r ON r.album_id = li.album_id
+GROUP BY li.album_id, li.listen_count, al.title, ar.name
+LIMIT 5;
+
 SHOW INDEX FROM Album;
 
 SHOW INDEX FROM Artist;
