@@ -1,4 +1,7 @@
 from interface.queries import (
+    DELETE_LIBRARY_INSTANCE,
+    LIBRARY_HISTORY,
+    UPSERT_LIBRARY_INSTANCE,
     ALBUM_LISTENING_COUNT,
     CREATE_USER,
     INSERT_LISTENING_INSTANCE,
@@ -102,3 +105,14 @@ def test_rating_is_upserted_per_user_and_album():
     assert "INSERT INTO Rating" in UPSERT_RATING
     assert "ON DUPLICATE KEY UPDATE" in UPSERT_RATING
     assert "r.score AS rating" in LISTENING_HISTORY
+
+
+def test_library_queries_use_parameters():
+    assert "ON DUPLICATE KEY UPDATE" in UPSERT_LIBRARY_INSTANCE
+    assert UPSERT_LIBRARY_INSTANCE.count("%s") == 4
+    assert "FROM Library_Instance" in LIBRARY_HISTORY
+    assert LIBRARY_HISTORY.count("%s") == 3
+
+
+def test_delete_library_instance_targets_single_row():
+    assert "WHERE id = %s" in DELETE_LIBRARY_INSTANCE

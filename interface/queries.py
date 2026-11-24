@@ -229,3 +229,49 @@ CREATE_USER = """
     INSERT INTO `User` (name, email)
     VALUES (%s, %s)
 """
+
+# Library_Instance is unique per (user, album); re-adding updates the favorite flag.
+UPSERT_LIBRARY_INSTANCE = """
+    INSERT INTO Library_Instance (user_id, album_id, date_added, is_favorite)
+    VALUES (%s, %s, %s, %s)
+    ON DUPLICATE KEY UPDATE is_favorite = VALUES(is_favorite)
+"""
+
+ALBUM_LIBRARY_COUNT = """
+    SELECT COUNT(*) AS library_count
+    FROM Library_Instance
+    WHERE album_id = %s
+"""
+
+LIBRARY_HISTORY = """
+    SELECT
+        lib.id,
+        u.name AS user,
+        al.title AS album,
+        (
+            SELECT GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', ')
+            FROM Album_Artist aa
+            JOIN Artist ar ON ar.id = aa.artist_id
+            WHERE aa.album_id = lib.album_id
+        ) AS artist,
+        lib.date_added,
+        lib.is_favorite,
+        (
+            SELECT COUNT(*)
+            FROM Listening_Instance li
+            WHERE li.user_id = lib.user_id AND li.album_id = lib.album_id
+        ) AS total_listens,
+        r.score AS rating
+    FROM Library_Instance lib
+    JOIN `User` u ON u.id = lib.user_id
+    JOIN Album al ON al.id = lib.album_id
+    LEFT JOIN Rating r ON r.user_id = lib.user_id AND r.album_id = lib.album_id
+    WHERE (%s IS NULL OR lib.user_id = %s)
+    ORDER BY lib.date_added DESC, lib.id DESC
+    LIMIT %s
+"""
+
+DELETE_LIBRARY_INSTANCE = """
+    DELETE FROM Library_Instance
+    WHERE id = %s
+"""

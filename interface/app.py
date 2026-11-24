@@ -6,13 +6,17 @@ import streamlit as st
 
 from db import execute_insert, execute_write, fetch_all
 from queries import (
+    DELETE_LIBRARY_INSTANCE,
+    ALBUM_LIBRARY_COUNT,
     ALBUM_LISTENING_COUNT,
     CREATE_USER,
     INSERT_LISTENING_INSTANCE,
+    LIBRARY_HISTORY,
     LISTENING_HISTORY,
     EXISTING_FIRST_LISTEN,
     MOVE_FIRST_LISTEN,
     OPTION_QUERIES,
+    UPSERT_LIBRARY_INSTANCE,
     UPSERT_RATING,
     build_search_query,
 )
@@ -204,6 +208,41 @@ with st.sidebar:
                 f"This album now has {count} listening instance(s)."
             )
 
+    st.divider()
+    st.subheader("Add to library")
+
+    if user_names and album_names:
+        with st.form("library_form", clear_on_submit=True):
+            library_user = st.selectbox("User", options=sorted(user_names))
+            library_album = st.selectbox("Album", options=sorted(album_names))
+            date_added = st.date_input("Date added")
+            is_favorite = st.checkbox("Favorite")
+            library_submitted = st.form_submit_button(
+                "Add to library",
+                use_container_width=True,
+            )
+
+        if library_submitted:
+            execute_write(
+                UPSERT_LIBRARY_INSTANCE,
+                (
+                    user_names[library_user],
+                    album_names[library_album],
+                    date_added,
+                    is_favorite,
+                ),
+            )
+            library_count = fetch_all(
+                ALBUM_LIBRARY_COUNT,
+                (album_names[library_album],),
+            )[0]["library_count"]
+            st.success(
+                f"{library_album} is in {library_user}'s library. "
+                f"It is now in {library_count} librar{'y' if library_count == 1 else 'ies'}."
+            )
+    else:
+        st.warning("Add at least one user and one album before using libraries.")
+
 page_size = 25
 if "page" not in st.session_state:
     st.session_state.page = 1
@@ -234,7 +273,9 @@ with col_next:
         st.session_state.page += 1
         st.rerun()
 
-search_tab, history_tab = st.tabs(["Album search", "Listening history"])
+search_tab, history_tab, library_tab = st.tabs(
+    ["Album search", "Listening history", "Library"]
+)
 
 with search_tab:
     if rows:
@@ -322,4 +363,67 @@ with history_tab:
             "No listening instances have been recorded."
             if history_user_id is None
             else f"No listening instances recorded for {history_user}."
+        )
+
+with library_tab:
+    library_filter = st.selectbox(
+        "Filter by user",
+        options=["All users", *sorted(user_names)],
+        key="library_filter",
+    )
+    library_user_id = user_names.get(library_filter)
+    library_rows = fetch_all(
+        LIBRARY_HISTORY,
+        (library_user_id, library_user_id, 100),
+    )
+    if library_rows:
+        library = pd.DataFrame(library_rows)
+        library["date_added"] = pd.to_datetime(library["date_added"]).dt.date
+        library["is_favorite"] = library["is_favorite"].astype(bool)
+        st.dataframe(
+            library,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "id": st.column_config.NumberColumn("Library ID", width="small"),
+                "user": st.column_config.TextColumn("User"),
+                "album": st.column_config.TextColumn("Album"),
+                "artist": st.column_config.TextColumn("Artist"),
+                "date_added": st.column_config.DateColumn(
+                    "Date added",
+                    format="YYYY-MM-DD",
+                ),
+                "is_favorite": st.column_config.CheckboxColumn("Favorite"),
+                "total_listens": st.column_config.NumberColumn(
+                    "Total listens",
+                    width="small",
+                    help="Times this user has listened to this album",
+                ),
+                "rating": st.column_config.NumberColumn(
+                    "Rating",
+                    width="small",
+                    format="%d",
+                    help="The user's rating for this album",
+                ),
+            },
+        )
+        removal_options = {
+            f"{row['user']} — {row['artist'] or 'Unknown artist'} — {row['album']} "
+            f"(#{row['id']})": row["id"]
+            for row in library_rows
+        }
+        with st.form("remove_library_form", clear_on_submit=True):
+            removal_label = st.selectbox(
+                "Remove from library",
+                options=list(removal_options),
+            )
+            remove_submitted = st.form_submit_button("Remove album")
+        if remove_submitted:
+            execute_write(DELETE_LIBRARY_INSTANCE, (removal_options[removal_label],))
+            st.rerun()
+    else:
+        st.info(
+            "No albums have been added to a library."
+            if library_user_id is None
+            else f"No albums in {library_filter}'s library."
         )
