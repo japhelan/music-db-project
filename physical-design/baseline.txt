@@ -1,0 +1,25 @@
+query
+Q1: albums by The Beatles
+EXPLAIN
+-> Nested loop inner join  (cost=109799 rows=135589) (actual time=0.0775..28 rows=754 loops=1)
+    -> Nested loop inner join  (cost=62343 rows=135589) (actual time=0.0722..27.1 rows=754 loops=1)
+        -> Filter: (ar.`name` = 'The Beatles')  (cost=24439 rows=24143) (actual time=0.063..27 rows=1 loops=1)
+            -> Table scan on ar  (cost=24439 rows=241425) (actual time=0.0407..19.1 rows=242167 loops=1)
+        -> Covering index lookup on aa using PRIMARY (artist_id=ar.id)  (cost=1.01 rows=5.62) (actual time=0.00817..0.0738 rows=754 loops=1)
+    -> Single-row index lookup on al using PRIMARY (id=aa.album_id)  (cost=0.25 rows=1) (actual time=0.00104..0.00106 rows=1 loops=754)
+
+query
+Q2: 10 most recent releases
+EXPLAIN
+-> Limit: 10 row(s)  (cost=95310 rows=10) (actual time=204..204 rows=10 loops=1)
+    -> Sort: Album.release_date DESC, Album.title, limit input to 10 row(s) per chunk  (cost=95310 rows=939398) (actual time=204..204 rows=10 loops=1)
+        -> Table scan on Album  (cost=95310 rows=939398) (actual time=0.0264..139 rows=1e+6 loops=1)
+
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Album	0	PRIMARY	1	id	A	939231	NULL	NULL		BTREE			YES	NULL
+Album	0	musicbrainz_id	1	musicbrainz_id	A	986172	NULL	NULL	YES	BTREE			YES	NULL
+Album	1	label_id	1	label_id	A	79603	NULL	NULL	YES	BTREE			YES	NULL
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+Artist	0	PRIMARY	1	id	A	241137	NULL	NULL		BTREE			YES	NULL
+Artist	0	uq_artist_musicbrainz_id	1	musicbrainz_id	A	233724	NULL	NULL	YES	BTREE			YES	NULL
+Artist	1	country_id	1	country_id	A	216	NULL	NULL	YES	BTREE			YES	NULL

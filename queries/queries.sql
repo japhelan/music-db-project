@@ -104,6 +104,7 @@ LEFT JOIN Listening_Instance AS li ON li.album_id = mla.album_id
 GROUP BY mla.album_id, mla.title, mla.release_date, ar.name
 ORDER BY AVG(r.score) DESC, COUNT(li.user_id) DESC
 LIMIT 5;
+
 -- Find the most listened to album (in the database) from the UK
 
 WITH uk_albums AS (
