@@ -94,6 +94,10 @@ Open `http://localhost:8501`. The app provides text search and filters for
 genre, country, label, release year, and average rating, plus forms to create
 users and record listening instances. Listening history shows first-listen
 flags/dates and per-user listen counts; album search shows total listens.
+Search must be submitted, and the interface loads only the selected view.
+To choose an album for listening or library forms, search by title or artist;
+an optional artist filter and paging help narrow or browse the matches. Release
+dates and album IDs distinguish similarly named releases.
 
 ### 4. Tests
 

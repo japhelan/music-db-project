@@ -18,6 +18,7 @@ from queries import (
     OPTION_QUERIES,
     UPSERT_LIBRARY_INSTANCE,
     UPSERT_RATING,
+    build_album_lookup_query,
     build_search_query,
 )
 
@@ -37,6 +38,19 @@ def get_options(query):
     return fetch_all(query)
 
 
+@st.cache_data(ttl=300)
+def search_album_options(search_text, artist_text, offset):
+    sql, params = build_album_lookup_query(
+        search_text, artist_text=artist_text, limit=51, offset=offset
+    )
+    return fetch_all(sql, params)
+
+
+@st.cache_data(ttl=60)
+def get_search_results(sql, params):
+    return fetch_all(sql, params)
+
+
 st.title("Music Database")
 st.caption("Search and filter albums from the MySQL music database.")
 
@@ -51,19 +65,35 @@ genre_rows = get_options(OPTION_QUERIES["genres"])
 country_rows = get_options(OPTION_QUERIES["countries"])
 label_rows = get_options(OPTION_QUERIES["labels"])
 user_rows = get_options(OPTION_QUERIES["users"])
-album_rows = get_options(OPTION_QUERIES["albums"])
 medium_rows = get_options(OPTION_QUERIES["mediums"])
 
 genre_names = {row["genre_name"]: row["id"] for row in genre_rows}
 country_names = {row["name"]: row["id"] for row in country_rows}
 label_names = {row["name"]: row["id"] for row in label_rows}
 user_names = {row["name"]: row["id"] for row in user_rows}
-album_names = {f"{row['artist']} — {row['title']}": row["id"] for row in album_rows}
 medium_names = {"No medium": None, **{row["name"]: row["id"] for row in medium_rows}}
 
 with st.sidebar:
     st.header("Filters")
-    search_text = st.text_input("Title or artist", key="search_text")
+    if st.button("Reset filters", use_container_width=True):
+        for key in (
+            "search_text",
+            "selected_genres",
+            "selected_countries",
+            "selected_labels",
+            "year_bounds",
+            "min_rating",
+        ):
+            st.session_state.pop(key, None)
+        st.session_state.page = 1
+        st.rerun()
+
+    with st.form("album_filter_form"):
+        search_text = st.text_input("Title or artist", key="search_text")
+        search_submitted = st.form_submit_button("Search")
+
+    if search_submitted:
+        st.session_state.page = 1
 
     selected_genres = st.multiselect(
         "Genres",
@@ -97,18 +127,68 @@ with st.sidebar:
         key="min_rating",
     )
 
-    if st.button("Reset filters", use_container_width=True):
-        for key in (
-            "search_text",
-            "selected_genres",
-            "selected_countries",
-            "selected_labels",
-            "year_bounds",
-            "min_rating",
-        ):
-            st.session_state.pop(key, None)
-        st.session_state.page = 1
-        st.rerun()
+    st.divider()
+    st.subheader("Find an album")
+
+    with st.form("album_lookup_form"):
+        album_lookup_text = st.text_input(
+            "Album title or artist",
+            key="album_lookup_text",
+        )
+        album_lookup_artist = st.text_input(
+            "Artist filter (optional)",
+            key="album_lookup_artist",
+        )
+        album_lookup_submitted = st.form_submit_button("Find albums")
+
+    if album_lookup_submitted:
+        search_term = album_lookup_text.strip()
+        st.session_state.album_lookup_search = search_term
+        st.session_state.album_lookup_artist_filter = album_lookup_artist.strip()
+        st.session_state.album_lookup_page = 0
+        st.session_state.pop("selected_album_id", None)
+
+    lookup_search = st.session_state.get("album_lookup_search", "")
+    lookup_artist = st.session_state.get("album_lookup_artist_filter", "")
+    lookup_page = st.session_state.get("album_lookup_page", 0)
+    if album_lookup_submitted and not lookup_search:
+        st.warning("Enter a title or artist to find an album.")
+
+    album_search_results = (
+        search_album_options(lookup_search, lookup_artist, lookup_page * 50)
+        if lookup_search else []
+    )
+    if album_search_results:
+        previous, next_page = st.columns(2)
+        if previous.button("Previous albums", disabled=lookup_page == 0):
+            st.session_state.album_lookup_page -= 1
+            st.session_state.pop("selected_album_id", None)
+            st.rerun()
+        if next_page.button("Next albums", disabled=len(album_search_results) <= 50):
+            st.session_state.album_lookup_page += 1
+            st.session_state.pop("selected_album_id", None)
+            st.rerun()
+        st.caption(f"Album matches, page {lookup_page + 1}")
+
+    album_options = {
+        row["id"]: (
+            f"{row['artist']} — {row['title']} "
+            f"({row['release_date'] or 'date unknown'}, ID {row['id']})"
+        )
+        for row in album_search_results[:50]
+    }
+    selected_album_id = None
+    if album_options:
+        selected_album_id = st.selectbox(
+            "Album",
+            options=list(album_options),
+            format_func=lambda album_id: album_options[album_id],
+            key="selected_album_id",
+        )
+    elif lookup_search:
+        st.info("No albums matched that search.")
+    else:
+        st.caption("Search by title or artist to choose an album.")
 
     st.divider()
     st.subheader("Create account")
@@ -148,12 +228,11 @@ with st.sidebar:
 
     if not user_names:
         st.warning("Add at least one user before recording listens.")
-    elif not album_names:
-        st.warning("Add at least one album before recording listens.")
+    elif selected_album_id is None:
+        st.warning("Find and select an album before recording listens.")
     else:
         with st.form("listening_form", clear_on_submit=True):
             user_name = st.selectbox("User", options=sorted(user_names))
-            album_label = st.selectbox("Album", options=sorted(album_names))
             medium_name = st.selectbox("Medium", options=sorted(medium_names))
             listened_date = st.date_input("Listening date")
             rating = st.selectbox(
@@ -170,7 +249,8 @@ with st.sidebar:
         if submitted:
             listened_at = datetime.combine(listened_date, datetime.min.time())
             user_id = user_names[user_name]
-            album_id = album_names[album_label]
+            album_id = selected_album_id
+            album_label = album_options[album_id]
             if first_listen:
                 first_listened_at = listened_at
             else:
@@ -201,10 +281,11 @@ with st.sidebar:
                 )
             count = fetch_all(
                 ALBUM_LISTENING_COUNT,
-                (album_names[album_label],),
+                (album_id,),
             )[
                 0
             ]["listening_count"]
+            get_search_results.clear()
             st.success(
                 f"Recorded {album_label} for {user_name}. "
                 f"This album now has {count} listening instance(s)."
@@ -213,10 +294,9 @@ with st.sidebar:
     st.divider()
     st.subheader("Add to library")
 
-    if user_names and album_names:
+    if user_names and selected_album_id is not None:
         with st.form("library_form", clear_on_submit=True):
             library_user = st.selectbox("User", options=sorted(user_names))
-            library_album = st.selectbox("Album", options=sorted(album_names))
             date_added = st.date_input("Date added")
             is_favorite = st.checkbox("Favorite")
             library_submitted = st.form_submit_button(
@@ -225,61 +305,64 @@ with st.sidebar:
             )
 
         if library_submitted:
+            album_label = album_options[selected_album_id]
             execute_write(
                 UPSERT_LIBRARY_INSTANCE,
                 (
                     user_names[library_user],
-                    album_names[library_album],
+                    selected_album_id,
                     date_added,
                     is_favorite,
                 ),
             )
             library_count = fetch_all(
                 ALBUM_LIBRARY_COUNT,
-                (album_names[library_album],),
+                (selected_album_id,),
             )[0]["library_count"]
             st.success(
-                f"{library_album} is in {library_user}'s library. "
+                f"{album_label} is in {library_user}'s library. "
                 f"It is now in {library_count} librar{'y' if library_count == 1 else 'ies'}."
             )
     else:
-        st.warning("Add at least one user and one album before using libraries.")
+        st.warning("Add at least one user and find an album before using libraries.")
 
 page_size = 25
 if "page" not in st.session_state:
     st.session_state.page = 1
 
-sql, params = build_search_query(
-    search_text=search_text,
-    genre_ids=[genre_names[name] for name in selected_genres],
-    country_ids=[country_names[name] for name in selected_countries],
-    label_ids=[label_names[name] for name in selected_labels],
-    year_start=year_bounds[0],
-    year_end=year_bounds[1],
-    min_rating=min_rating if min_rating > 0 else None,
-    limit=page_size,
-    offset=(st.session_state.page - 1) * page_size,
+page_view = st.radio(
+    "View",
+    ["Album search", "Listening history", "Library"],
+    horizontal=True,
+    key="active_view",
 )
 
-rows = fetch_all(sql, params)
+if page_view == "Album search":
+    sql, params = build_search_query(
+        search_text=search_text,
+        genre_ids=[genre_names[name] for name in selected_genres],
+        country_ids=[country_names[name] for name in selected_countries],
+        label_ids=[label_names[name] for name in selected_labels],
+        year_start=year_bounds[0],
+        year_end=year_bounds[1],
+        min_rating=min_rating if min_rating > 0 else None,
+        limit=page_size,
+        offset=(st.session_state.page - 1) * page_size,
+    )
+    rows = get_search_results(sql, params)
 
-col_count, col_prev, col_next = st.columns([4, 1, 1])
-with col_count:
-    st.markdown(f"**{len(rows)} albums**")
-with col_prev:
-    if st.button("Previous", disabled=st.session_state.page == 1):
-        st.session_state.page -= 1
-        st.rerun()
-with col_next:
-    if st.button("Next", disabled=len(rows) < page_size):
-        st.session_state.page += 1
-        st.rerun()
+    col_count, col_prev, col_next = st.columns([4, 1, 1])
+    with col_count:
+        st.markdown(f"**{len(rows)} albums**")
+    with col_prev:
+        if st.button("Previous", disabled=st.session_state.page == 1):
+            st.session_state.page -= 1
+            st.rerun()
+    with col_next:
+        if st.button("Next", disabled=len(rows) < page_size):
+            st.session_state.page += 1
+            st.rerun()
 
-search_tab, history_tab, library_tab = st.tabs(
-    ["Album search", "Listening history", "Library"]
-)
-
-with search_tab:
     if rows:
         st.dataframe(
             pd.DataFrame(rows),
@@ -306,7 +389,7 @@ with search_tab:
     else:
         st.info("No albums match the selected filters.")
 
-with history_tab:
+elif page_view == "Listening history":
     history_user = st.selectbox(
         "Filter by user",
         options=["All users", *sorted(user_names)],
@@ -367,7 +450,7 @@ with history_tab:
             else f"No listening instances recorded for {history_user}."
         )
 
-with library_tab:
+else:
     library_filter = st.selectbox(
         "Filter by user",
         options=["All users", *sorted(user_names)],

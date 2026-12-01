@@ -27,14 +27,54 @@ SYNTHETIC_EMAIL_DOMAIN = "synthetic.example"
 BATCH_SIZE = 5000
 
 FIRST_NAMES = (
-    "Ava", "Liam", "Noah", "Emma", "Olivia", "Ethan", "Mia", "Lucas", "Zoe",
-    "Mason", "Ivy", "Leo", "Nora", "Owen", "Ruby", "Eli", "Maya", "Jack",
-    "Chloe", "Sam", "Priya", "Diego", "Aiko", "Omar", "Sofia", "Kofi",
+    "Ava",
+    "Liam",
+    "Noah",
+    "Emma",
+    "Olivia",
+    "Ethan",
+    "Mia",
+    "Lucas",
+    "Zoe",
+    "Mason",
+    "Ivy",
+    "Leo",
+    "Nora",
+    "Owen",
+    "Ruby",
+    "Eli",
+    "Maya",
+    "Jack",
+    "Chloe",
+    "Sam",
+    "Priya",
+    "Diego",
+    "Aiko",
+    "Omar",
+    "Sofia",
+    "Kofi",
 )
 LAST_NAMES = (
-    "Smith", "Garcia", "Chen", "Patel", "Nguyen", "Kim", "Silva", "Brown",
-    "Khan", "Rossi", "Muller", "Okafor", "Tanaka", "Cohen", "Lopez", "Ivanov",
-    "Dubois", "Haddad", "Larsen", "Murphy",
+    "Smith",
+    "Garcia",
+    "Chen",
+    "Patel",
+    "Nguyen",
+    "Kim",
+    "Silva",
+    "Brown",
+    "Khan",
+    "Rossi",
+    "Muller",
+    "Okafor",
+    "Tanaka",
+    "Cohen",
+    "Lopez",
+    "Ivanov",
+    "Dubois",
+    "Haddad",
+    "Larsen",
+    "Murphy",
 )
 
 # Relative popularity of each medium for a modern listener.
@@ -42,8 +82,8 @@ BASE_MEDIUM_WEIGHTS = {
     "Digital Media": 55,
     "CD": 15,
     "Vinyl": 12,
-    "12\" Vinyl": 4,
-    "7\" Vinyl": 3,
+    '12" Vinyl': 4,
+    '7" Vinyl': 3,
     "Cassette": 3,
     "SACD": 1,
     "DVD": 1,
@@ -52,10 +92,35 @@ BASE_MEDIUM_WEIGHTS = {
 }
 # Albums released before this year skew toward physical media.
 OLD_RELEASE_YEAR = 2000
-OLD_RELEASE_BOOST = {"CD": 3, "Vinyl": 4, "12\" Vinyl": 3, "7\" Vinyl": 3, "Cassette": 3}
+OLD_RELEASE_BOOST = {"CD": 3, "Vinyl": 4, '12" Vinyl': 3, '7" Vinyl': 3, "Cassette": 3}
 
 # Hour-of-day weights: quiet overnight, peaking in the evening.
-HOUR_WEIGHTS = (1, 1, 1, 1, 1, 2, 3, 5, 5, 4, 4, 5, 6, 5, 5, 5, 6, 8, 10, 12, 12, 10, 6, 3)
+HOUR_WEIGHTS = (
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    3,
+    5,
+    5,
+    4,
+    4,
+    5,
+    6,
+    5,
+    5,
+    5,
+    6,
+    8,
+    10,
+    12,
+    12,
+    10,
+    6,
+    3,
+)
 
 ZIPF_EXPONENT = 1.0
 FAVORITE_GENRE_SHARE = 0.7
@@ -212,7 +277,9 @@ def first_listen_flags(
     for album_id, listened_at, medium_id in ordered:
         is_first = album_id not in emitted
         emitted.add(album_id)
-        flagged.append((album_id, listened_at, medium_id, is_first, first_seen[album_id]))
+        flagged.append(
+            (album_id, listened_at, medium_id, is_first, first_seen[album_id])
+        )
     return flagged
 
 
@@ -281,7 +348,9 @@ def generate_activity(
                 album = global_pool.pick(rng)
                 start = added.get(album.id) or earliest(album)
             listened_at = random_timestamp(rng, start, today)
-            medium_id = pick_medium(rng, medium_ids, preferred_medium, album.release_date)
+            medium_id = pick_medium(
+                rng, medium_ids, preferred_medium, album.release_date
+            )
             listens.append((album.id, listened_at, medium_id))
 
         for album_id, listened_at, medium_id, is_first, first_at in first_listen_flags(

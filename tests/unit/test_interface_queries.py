@@ -10,6 +10,7 @@ from interface.queries import (
     UPSERT_RATING,
     EXISTING_FIRST_LISTEN,
     MOVE_FIRST_LISTEN,
+    build_album_lookup_query,
     build_search_query,
 )
 
@@ -56,25 +57,38 @@ def test_build_search_query_has_safe_defaults():
     assert params == [25, 0]
 
 
+def test_album_lookup_is_limited_and_parameterized():
+    sql, params = build_album_lookup_query(
+        " blue ", limit=20, offset=40, artist_text=" Miles "
+    )
+
+    assert "UNION" in sql
+    assert "WHERE title LIKE %s" in sql
+    assert "WHERE ar.name LIKE %s" in sql
+    assert "filter_ar.name LIKE %s" in sql
+    assert "LIMIT %s OFFSET %s" in sql
+    assert "blue" not in sql
+    assert "Miles" not in sql
+    assert params == ["%blue%", "%blue%", "%Miles%", 20, 40]
+
+
+def test_album_lookup_without_artist_filter():
+    sql, params = build_album_lookup_query("Revolver")
+    assert "filter_ar.name LIKE %s" not in sql
+    assert params == ["%Revolver%", "%Revolver%", 50, 0]
+
+
 def test_listening_queries_are_parameterized():
     assert "VALUES (%s, %s, %s, %s, %s, %s)" in INSERT_LISTENING_INSTANCE
     assert "WHERE album_id = %s" in ALBUM_LISTENING_COUNT
     assert "LIMIT %s" in LISTENING_HISTORY
     assert "`User`" in OPTION_QUERIES["users"]
-    assert "FROM Album" in OPTION_QUERIES["albums"]
     assert "FROM Medium" in OPTION_QUERIES["mediums"]
 
 
 def test_create_user_query_is_parameterized():
     assert "INSERT INTO `User`" in CREATE_USER
     assert "VALUES (%s, %s)" in CREATE_USER
-
-
-def test_album_lookup_includes_artist():
-    album_query = OPTION_QUERIES["albums"]
-    assert "GROUP_CONCAT" in album_query
-    assert "Artist ar" in album_query
-    assert "FROM Album al" in album_query
 
 
 def test_country_lookup_only_includes_countries_with_artists():

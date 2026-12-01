@@ -1,6 +1,6 @@
 # Query Analysis
 
-**NOTE: Q1 - Q5 were completed on a database of ~1,000,000 albums.**
+**NOTE: Q1 - Q5.5 were completed on a database of ~1,000,000 albums.**
 
 ## Q1: albums by The Beatles
 
@@ -47,7 +47,7 @@
 
 - uses the composite index, 0.0175ms completion time
 
-# Q3: albums on same label as elliot smith
+## Q3: albums on same label as elliot smith
 
 **Execution**:
 
