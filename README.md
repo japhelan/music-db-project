@@ -19,8 +19,8 @@ database, and generates synthetic listening history.
 - `physical-design/` - indexing experiments: EXPLAIN output, benchmarks, and analysis
 - `tests/` - unit, DAG, and MySQL integration tests
 - `docs/` - project design notes
-- `proposal/` - course proposal LaTeX source
-- `report/` - final report (LaTeX source, PDF) and ER diagram
+- `proposal/` - project proposal PDF
+- `report/` - final report PDF and ER diagram
 - `logs/` - Airflow logs (generated, not tracked)
 
 The project has no NoSQL component.
@@ -55,17 +55,17 @@ astro dev run dags trigger music_pipeline
 Configure runs with environment variables in `.env` (all optional). Astro only
 reads `.env` at startup, so run `astro dev restart` after changing it:
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `MUSIC_RELEASES_SOURCE` | `data_acquisition/raw/release.tar.xz` | Local archive; downloaded when missing |
-| `MUSIC_RELEASES_DATE_START` / `_END` | empty (all years) | Inclusive release date window, e.g. `2018-01-01` / `2018-12-31` |
-| `MUSIC_RELEASES_MAX_RECORDS` | `1000000` | Cap on matching releases (0 = no cap); the task log warns when it is hit |
-| `MUSIC_RELEASES_CHUNK_SIZE` | `5000` | Releases per chunk |
-| `MUSICBRAINZ_CONTACT` | this repo URL | Contact in the download User-Agent |
-| `MUSIC_SYNTHETIC_USERS` | `100` | Synthetic users (0 skips the stage) |
-| `MUSIC_SYNTHETIC_AVG_LIBRARY` / `_AVG_LISTENS` | `40` / `200` | Average library size / listens per user |
-| `MUSIC_SYNTHETIC_RATING_RATE` | `0.4` | Share of listened albums that get a 1-5 rating |
-| `MUSIC_SYNTHETIC_SEED` | unset | Seed for reproducible synthetic data |
+| Variable                                           | Default                                 | Meaning                                                                  |
+| -------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------ |
+| `MUSIC_RELEASES_SOURCE`                          | `data_acquisition/raw/release.tar.xz` | Local archive; downloaded when missing                                   |
+| `MUSIC_RELEASES_DATE_START` / `_END`           | empty (all years)                       | Inclusive release date window, e.g. `2018-01-01` / `2018-12-31`      |
+| `MUSIC_RELEASES_MAX_RECORDS`                     | `1000000`                             | Cap on matching releases (0 = no cap); the task log warns when it is hit |
+| `MUSIC_RELEASES_CHUNK_SIZE`                      | `5000`                                | Releases per chunk                                                       |
+| `MUSICBRAINZ_CONTACT`                            | this repo URL                           | Contact in the download User-Agent                                       |
+| `MUSIC_SYNTHETIC_USERS`                          | `100`                                 | Synthetic users (0 skips the stage)                                      |
+| `MUSIC_SYNTHETIC_AVG_LIBRARY` / `_AVG_LISTENS` | `40` / `200`                        | Average library size / listens per user                                  |
+| `MUSIC_SYNTHETIC_RATING_RATE`                    | `0.4`                                 | Share of listened albums that get a 1-5 rating                           |
+| `MUSIC_SYNTHETIC_SEED`                           | unset                                   | Seed for reproducible synthetic data                                     |
 
 Generated users use `@synthetic.example` emails. Each run deletes and replaces
 only those users and their rating/library/listening rows, so real users are
