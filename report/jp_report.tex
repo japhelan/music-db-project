@@ -1,18 +1,24 @@
 \documentclass[12pt, letterpaper]{article}
 \usepackage{amsmath}
 \usepackage{graphicx}
-\usepackage{hyperref}
 \usepackage{url}
 \usepackage{listings}
 \usepackage{xcolor}
 \usepackage{placeins}
 \usepackage{array}
 \usepackage{tabularx}
+\usepackage{needspace}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=black, urlcolor=blue}
+\setlength{\emergencystretch}{3em}
+\widowpenalty=10000
+\clubpenalty=10000
 \lstset{
   basicstyle=\ttfamily\small,
   keywordstyle=\color{blue},
   commentstyle=\color{gray},
   stringstyle=\color{red},
+  showstringspaces=false,
   numbers=left,
   frame=single,
   breaklines=true
@@ -59,12 +65,12 @@ My main data source is the online music database MusicBrainz, a publicly availab
 The other data component comes from the individual listening history; in practice this would be inserted into the database over time as the user listens.
 
 \subsection{Data Acquisition}
-I decided to create a Airflow pipeline to automate the data acquisition process from MusicBrainz, hypothetically allowing to update with new releases and metadata on a regular basis. The main code for the pipleine can be found in the project's repository \url{https://github.com/jackphelan/music-db-project}. A brief summary of the pipeline is as follows:
+I decided to create an Airflow pipeline to automate the data acquisition process from MusicBrainz, hypothetically allowing updates with new releases and metadata on a regular basis. The main code for the pipeline can be found in the project's \href{https://github.com/japhelan/music-db-project}{GitHub repository}. A brief summary of the pipeline is as follows:
 \begin{itemize}
   \item The pipeline creates a MySQL database from the provided schema (if it does not already exist)
   \item Determines if the MusicBrainz dump has been downloaded locally (in a tar file). If yes, it proceeds to extract the contents; if not, it streams the data from the MusicBrainz API.
   \item Based on chunks and total records of user-determined size, the pipeline stages jsonl files of data for downstream transformation and loading into the database.
-  \item CONTINUE THIS LATER !!!!
+  \item After the data is transformed and loaded, the temporary staging files are deleted, and synthethic listening and library data is randomly generated for testing and demonstration purposes.
 \end{itemize}
 
 \section{Database Design}
@@ -73,10 +79,10 @@ I decided to create a Airflow pipeline to automate the data acquisition process 
 % -relational schema;
 % -keys and relationships;
 % -important design decisions.
-Figure \ref{fig:er_model} shows the database's Entity-Relationship model. The SQL implementation can be found in Appendix A (as well as in the project's github repo). Most entities and relationships are straightforward and self-explanatory. Important decisions came in normalization regarding separate tables like country, label, medium, as well as resolving the genre-album relationship and album-artist relationship with bridge tables.
-\begin{figure}[htbp]
+Figure \ref{fig:er_model} shows the database's Entity-Relationship model. The SQL implementation can be found in Appendix A and in the project's \href{https://github.com/japhelan/music-db-project}{GitHub repository}. Most entities and relationships are straightforward and self-explanatory. Important decisions came in normalization regarding separate tables like country, label, medium, as well as resolving the genre-album relationship and album-artist relationship with bridge tables.
+\begin{figure}[!t]
   \centering
-  \includegraphics[width=0.8\textwidth]{er_model.png}
+  \includegraphics[width=0.9\textwidth]{er_model.png}
   \caption{Entity-Relationship Model for the Music Database}
   \label{fig:er_model}
 \end{figure}
@@ -89,7 +95,11 @@ An important note is that each row in the database a specific album \textbf{rele
 % For important queries, state the application question, show the SQL, and explain the important database operations involved.
 Most queries in this project filter albums and artists by attributes such as release date, genre, label, and country. Listening history is combined with this metadata to analyze listening patterns. The normalized schema means that many queries join several tables, often through the album--artist or genre--album bridge tables. The examples below are based on \texttt{queries.sql}; aggregation queries calculate measures at the appropriate grain before joining additional details. Each entry states the application question, shows the SQL, and summarizes the important operations.
 
-\subsection*{Q1: Releases by a specific artist}
+\subsection{Representative SQL Queries}
+The following queries from \texttt{queries.sql} illustrate representative analytical questions. For each one, the application question is stated alongside the SQL and its main operations.
+
+\Needspace{14\baselineskip}
+\subsubsection*{Q1: Releases by a specific artist}
 \textbf{Question:} Which releases are by The Beatles?
 
 \begin{lstlisting}[language=SQL]
@@ -103,7 +113,8 @@ WHERE ar.name = 'The Beatles';
 \textbf{Operations:} Filter artists by name, follow the artist-to-album
 bridge table, then retrieve the matching releases.
 
-\subsection*{Q2: Ten most recent dream-pop releases}
+\Needspace{18\baselineskip}
+\subsubsection*{Q2: Ten most recent dream-pop releases}
 \textbf{Question:} What are the 10 most recent album releases in the dream-pop genre?
 
 \begin{lstlisting}[language=SQL]
@@ -120,7 +131,8 @@ LIMIT 10;
 
 \textbf{Operations:} Join releases to artists and to the genre--album bridge table, filter by genre name, sort by release date descending, and return the first 10 rows.
 
-\subsection*{Q3: Releases from Elliott Smith's labels}
+\Needspace{10\baselineskip}
+\subsubsection*{Q3: Releases from Elliott Smith's labels}
 \textbf{Question:} Which releases are associated with labels that released an Elliott Smith album?
 
 \begin{lstlisting}[language=SQL]
@@ -142,7 +154,8 @@ WHERE al.label_id IN (SELECT label_id FROM elliott_smith_labels);
 
 \textbf{Operations:} Find Elliott Smith releases, materialize their distinct label IDs in a common table expression (CTE), then use those IDs to filter releases and retrieve artist names.
 
-\subsection*{Q4: Label with the most releases}
+\Needspace{16\baselineskip}
+\subsubsection*{Q4: Label with the most releases}
 \textbf{Question:} Which named label has released the most albums?
 
 \begin{lstlisting}[language=SQL]
@@ -157,7 +170,8 @@ LIMIT 1;
 
 \textbf{Operations:} Join releases to labels, exclude the placeholder label, group by label, count releases per group, sort by that count, and return the top result.
 
-\subsection*{Q5: Artists with ambient-techno releases}
+\Needspace{10\baselineskip}
+\subsubsection*{Q5: Artists with ambient-techno releases}
 \textbf{Question:} Which artists have released an ambient-techno album, and how many such albums are associated with each artist?
 
 \begin{lstlisting}[language=SQL]
@@ -178,7 +192,8 @@ GROUP BY ar.name;
 
 \textbf{Operations:} Filter albums through the genre mapping, use a CTE to identify matching releases, join those releases to artists, and group and count distinct albums per artist.
 
-\subsection*{Q6: Release counts by year, 1980--1990}
+\Needspace{16\baselineskip}
+\subsubsection*{Q6: Release counts by year, 1980--1990}
 \textbf{Question:} How many releases occurred in each year from 1980 through 1990, and which of those years had the most?
 
 \begin{lstlisting}[language=SQL]
@@ -193,7 +208,8 @@ ORDER BY release_count DESC;
 
 \textbf{Operations:} Restrict rows to the requested date range, group releases by year, count each group, and sort years by their release counts.
 
-\subsection*{Q7: Users with the largest libraries}
+\Needspace{15\baselineskip}
+\subsubsection*{Q7: Users with the largest libraries}
 \textbf{Question:} Which five users have the largest album libraries?
 
 \begin{lstlisting}[language=SQL]
@@ -207,7 +223,8 @@ LIMIT 5;
 
 \textbf{Operations:} Join library entries to users, group entries by user, count albums per user, sort by library size, and return the top five.
 
-\subsection*{Q8: Highest-rated albums with multiple listens}
+\Needspace{10\baselineskip}
+\subsubsection*{Q8: Highest-rated albums with multiple listens}
 \textbf{Question:} Which five albums with more than one listen have the highest average rating?
 
 \begin{lstlisting}[language=SQL]
@@ -235,7 +252,8 @@ LIMIT 5;
 
 \textbf{Operations:} Aggregate listening records by album and keep albums with multiple listens; separately average ratings by album; join those aggregates to album and artist metadata; sort by rating and listen count, then limit the output.
 
-\subsection*{Q9: Most-listened releases by UK artists}
+\Needspace{10\baselineskip}
+\subsubsection*{Q9: Most-listened releases by UK artists}
 \textbf{Question:} Which five releases by UK artists have the most listening records?
 
 \begin{lstlisting}[language=SQL]
@@ -258,6 +276,17 @@ LIMIT 5;
 
 \textbf{Operations:} Filter artists by country, use a CTE to identify their releases, join those releases to listening records, group and count listens per release and artist, then return the five highest counts.
 
+\subsection{UI Query Functionality}
+The Streamlit interface uses parameterized SQL helpers to support interactive search, browsing, and updates. Optional filters are added to query templates as needed, while user-entered values are passed separately as parameters. Lookup queries populate the genre, country, label, user, and medium controls; search results and lookup values are cached briefly to avoid repeating the same database reads on each UI rerun.
+
+\begin{itemize}
+  \item \textbf{Album search and filters:} The search view accepts title or artist text, genre, artist country, label, a release-year range, and a minimum average rating. The query combines album rows with label data, uses \texttt{EXISTS} predicates for genre and artist-country filters, and uses an artist subquery for text matches. Correlated subqueries gather artist, country, and genre names, average rating, and listen count for each result. Results are ordered by release date and title and paginated 25 at a time.
+  \item \textbf{Album selection:} Forms use a separate lookup that matches text against album titles or artist names with a \texttt{UNION}, deduplicates matching album IDs, and aggregates the artists for display. An optional artist filter narrows the matches; results are paginated 50 at a time so users can select the intended release.
+  \item \textbf{Listening history:} The history view can show all users or one selected user. It joins listening instances with users, albums, mediums, and ratings; a correlated subquery gathers artist names. Window functions calculate each user's listen number and total listens for an album. The view returns the most recent 100 records, including first-listen details.
+  \item \textbf{Library view:} The library view can show all users or filter to one user. It joins library entries with users, albums, and ratings, and uses correlated subqueries for artist names and per-user listen counts. Results are ordered by date added and limited to the most recent 100 entries; the UI also lets users remove a selected entry.
+  \item \textbf{User and listening updates:} Creating a user inserts a \texttt{User} row. Recording a listen inserts a \texttt{Listening\_Instance}; when a new listen is marked as the first, the previous first-listen marker is cleared. An optional rating is inserted or updated for that user and album. The library form inserts a \texttt{Library\_Instance} or updates its favorite flag on duplicate user--album pairs. The interface refreshes album listening or library counts after these writes.
+\end{itemize}
+
 \section{Physical Database Design}
 % E. Physical Database Design
 % -indexes considered;
@@ -265,10 +294,10 @@ LIMIT 5;
 % -why you selected them;
 % -alternative physical designs considered.
 The indexes below target columns frequently used in filters, joins, and ordering. Table \ref{tab:indexes} summarizes their primary access patterns and implementation notes.
-\begin{table}[htbp]
+\begin{table}[!htbp]
   \centering
-  \small
-  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.16\textwidth}|>{\raggedright\arraybackslash}p{0.23\textwidth}|>{\raggedright\arraybackslash}p{0.30\textwidth}|X|}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.14\textwidth}|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
     \hline
     Table & Indexed column(s) & Primary access pattern & Design note \\
     \hline
@@ -289,7 +318,7 @@ The indexes below target columns frequently used in filters, joins, and ordering
 
 \FloatBarrier
 
-\section{Query-Processing and Performance Analysis}
+\section[Query-Processing and Performance Analysis]{Query-Processing and Performance\\Analysis}
 % F. Query-Processing and Performance Analysis
 % This should be one of the most important sections of your report. For representative queries, show relevant %EXPLAIN / EXPLAIN ANALYZE results, explain important parts of the execution plan, compare alternative physical designs where appropriate, provide measured performance results, and explain why performance changed.
 %Where appropriate, discuss B+ tree indexing, selectivity, sorting, index-provided ordering, external sorting, joins, alternative join algorithms, and I/O or cost considerations.
@@ -297,12 +326,12 @@ The indexes below target columns frequently used in filters, joins, and ordering
 The tests used the project's MySQL database, which contained 1,000,326 album rows, and captured actual execution times with \texttt{EXPLAIN ANALYZE}. Each condition had five timed runs, each preceded by a same-query warm-up; the order of conditions was alternated. Times below are medians of the root-plan elapsed times, with the observed minimum and maximum in parentheses.
 
 For Q1--Q3, the unindexed access path was simulated with \texttt{IGNORE INDEX} hints for the relevant index, while the indexed condition used the normal optimizer plan. This avoids changing or dropping indexes in the persistent database; it approximates the unindexed plan but is not identical to testing a schema in which those indexes do not exist. Q4 was measured under the current index set. Q5 and Q5.5 compare two query formulations, not equivalent before-and-after index configurations.
-The exact SQL variants and individual timed samples are documented in \texttt{physical-design/repeated\_benchmarks.md}.
+The exact SQL variants and individual timed samples are documented in \path{physical-design/repeated_benchmarks.md}.
 
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.08\textwidth}|X|>{\raggedright\arraybackslash}p{0.30\textwidth}|}
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.09\textwidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.27\textwidth}|}
     \hline
     Query & Tested condition & Median root time (range), ms \\
     \hline
@@ -358,9 +387,37 @@ The repeated measurements support the plan-based explanation: selective B-tree i
 % -unexpected optimizer behavior
 % -limitations
 % -possible improvements
+\subsection{Lessons and Results}
+\begin{itemize}
+  \item Although not a new finding, this project highlights the value of normalization in logical database design, for consistency, efficiency, and clarity.
+  \item Physical design choices proved to be even more effective in improving query performance than formerly believed. However, looking into the query execution also revealed the importance of writing an effective query; indexes alone cannot compensate for suboptimal query structure.
+\end{itemize}
 
-\section{Code Documentation and Google Drive}
+\subsection{Interesting Performance Results}
+\begin{itemize}
+  \item  The composite release-date/title index cut the ten-most-recent-releases query (Q2) from 147 ms to 0.0143 ms, because MySQL can read the first 10 index entries in order instead of sorting about one million rows. Additionally, the artist-name index cut Q1 from 27.8 ms to 0.856 ms and Q3 from 31.8 ms to 5.50 ms by replacing a full table scan with a lookup.
+  \item For the original multi-listen query, the added indexes did not speed it up (about 686 ms). Counting listens per album first (Q5.5) brought it to 13.3 ms, although Q5.5 is not an exact equivalent of Q5.
+  \item Joining common tables in Q5 produced 146,242 intermediate rows for 1,651 results, which is slow and can inflate counts. The final Q8 query avoids this by aggregating each measure separately before joining.
+\end{itemize}
+
+\subsection{Unexpected Optimizer Behavior}
+\begin{itemize}
+  \item Without the artist name index, the optimizer expected about 24,143 artists named ``The Beatles'' but found one; with the index, its estimate matched.
+  \item In Q3, adding the artist-name index also replaced a second full artist scan (a hash join) with a primary-key lookup.
+\end{itemize}
+
+\subsection{Limitations and Future Improvements}
+\begin{itemize}
+  \item Currently, the project is most limited by the available dataset, particularly in regards to metadata completeness and coverage. Improvements could be made in adding new data sources to enhance the richness and accuracy of the database.
+  \item There is always room for improvement in query optimization and database indexing strategies, as well as in the overall schema design to better accommodate future data and use cases. Potentially including songs would provide a much greater level of detail and lots of opportunities for analysis and optimization.
+  \item Some indexes may be redundant; queries were not tested for performance impact after removing potentially overlapping indexes.
+  \item The \texttt{Library\_Instance} and \texttt{Listening\_Instance} indexes were not benchmarked, and index write overhead was not measured; the performance analysis covers read queries only.
+  \item The UI is quite rudimentary and could benefit from enhancements in usability, design, and functionality to provide a better user experience. This, however, was not my main focus of the project.
+\end{itemize}
+
+\section{Code Documentation}
 % Students must organize/document their project code, upload the relevant code and reproducibility materials to a Google Drive folder, and include a shareable Google Drive link in the final report.
+The complete project source code is available in the \href{https://github.com/japhelan/music-db-project}{GitHub repository}. The README file provides instructions for setting up the project, running the code, and reproducing the results.
 
 \appendix
 \section{Relational Schema}

@@ -153,6 +153,32 @@ GROUP BY lc.album_id, lc.listen_count, al.title, ar.name
 LIMIT 5;
 ```
 
+## Preliminary Runs and Run-Order Effects
+
+Two earlier passes were run before the final procedure above. They are **not** used for the report's timing table, but they show that results depended on what ran immediately beforehand, which is why the final procedure runs a same-condition warm-up before every timed sample.
+
+Preliminary procedure: one warm-up per condition, then seven interleaved samples. For paired conditions (baseline/indexed), the order alternated each iteration, and the Q1, Q2, and Q3 pairs ran back to back within each iteration. Times are root `EXPLAIN ANALYZE` elapsed milliseconds, in run order.
+
+| Condition | Samples, ms | Median |
+|---|---|---:|
+| Q1, artist-name index ignored | 41.2, 38.6, 33.0, 42.0, 33.3, 42.2, 34.4 | 38.6 |
+| Q1, artist-name index available | 0.855, 6.34, 0.831, 6.38, 0.814, 5.99, 0.833 | 0.855 |
+| Q2, release-order indexes ignored | 255, 231, 248, 245, 232, 245, 250 | 245 |
+| Q2, composite release-date/title index available | 0.239, 0.014, 0.236, 0.0249, 0.217, 0.0144, 0.208 | 0.208 |
+| Q3, artist-name index ignored | 76.8, 50.0, 71.0, 46.4, 71.5, 47.6, 70.9 | 70.9 |
+| Q3, artist-name index available | 8.59, 43.1, 6.42, 43.7, 6.14, 44.1, 5.95 | 8.59 |
+| Q4, current indexes (separate pass) | 0.321, 0.348, 0.324, 0.331, 0.312, 0.278, 0.274 | 0.321 |
+| Q5, original multi-listen query (separate pass) | 878, 844, 845, 844, 807, 810, 805 | 844 |
+| Q5.5, listen-count CTE (separate pass) | 20.9, 14.1, 19.4, 13.4, 22.0, 12.8, 22.1 | 19.4 |
+
+Observations:
+
+- The indexed Q1 and Q3 conditions alternated between a fast and a slow cluster (Q1: about 0.8 ms vs. about 6 ms; Q3: about 6 ms vs. about 44 ms). The slow samples occurred when the indexed query ran immediately after a different query's pair; the fast samples occurred when it ran right after its own unindexed variant. This pattern is consistent with cache or buffer-pool state, such as pages touched by the preceding query, but the cause was not confirmed.
+- The Q2 indexed condition varied about 17-fold (0.014--0.239 ms), also alternating by position in the run.
+- Absolute times also differed between passes (for example, Q2 unindexed: median 245 ms in the preliminary pass vs. 147 ms in the final one; Q5: 844 ms vs. 686 ms), so only comparisons made under the same procedure are meaningful.
+- These effects likely explain why the earlier single-run plans in [`after.txt`](./after.txt) (for example, Q1 at 7.48 ms) and the notes in [`query_analysis.md`](./query_analysis.md) (Q1 at 2.3 ms) differ from the warm medians above.
+- Sub-millisecond queries such as Q4 (0.758 ms and 0.451 ms in the single-run plans, 0.191--0.321 ms in repeated passes) vary by more than any plausible index effect, so differences between single runs should not be attributed to indexing.
+
 ## Interpretation and Limitations
 
 - The artist-name index reduced Q1's median from 27.8 ms to 0.856 ms; the composite release-date/title index reduced Q2's median from 147 ms to 0.0143 ms by supporting ordered, covering access to the first 10 rows.
