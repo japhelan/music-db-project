@@ -2,7 +2,7 @@
 
 ## September 27th
 
-Initial planning of ER diagram; weak key pairs or whatveer they are called between artists and albums as well as albums and songs?
+Initial planning of the ER diagram, including whether artist-album and album-song relationships need weak entities or bridge tables.
 
 Major entities:
 
@@ -12,7 +12,7 @@ Major entities:
 - Genre
 - Date (for release date as well as listen date)
 - Listening Instance
-- User (track user listening history or whatever)
+- User (tracks listening history)
 
 Listening instance will have
 
@@ -24,4 +24,4 @@ For now, songs can only have 1 genre, while albums can have multiple
 
 # Indexing
 
-Standard Indexes (bcos of Keys) - primary and foreign keys
+Standard indexes (from keys): primary and foreign keys

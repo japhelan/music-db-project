@@ -14,12 +14,16 @@ database, and generates synthetic listening history.
 - `data_acquisition/` - local dump (`raw/`), staging, and audit output
 - `notebooks/` - exploratory data notebooks
 - `database/` - MySQL schema and migrations
-- `queries/` - SQL query exercises
+- `queries/` - example SQL query workload
+- `interface/` - Streamlit app (search, filters, user and listening forms)
+- `physical-design/` - indexing experiments: EXPLAIN output, benchmarks, and analysis
 - `tests/` - unit, DAG, and MySQL integration tests
 - `docs/` - project design notes
-- `proposal/` - course proposal sources and PDF
-- `interface/`, `nosql/`, `physical-design/`, `report/`, `plugins/`, and `logs/` -
-  reserved project directories
+- `proposal/` - course proposal LaTeX source
+- `report/` - final report (LaTeX source, PDF) and ER diagram
+- `logs/` - Airflow logs (generated, not tracked)
+
+The project has no NoSQL component.
 
 ## Reproducing This Project
 
@@ -77,9 +81,12 @@ MYSQL_HOST=127.0.0.1 MYSQL_PORT=3307 MYSQL_PASSWORD=example \
 ### 2. Running the Query Workload
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pexample music \
-  < queries/test_basics.sql
+docker exec -i music-mysql mysql -uroot -pexample music \
+  < queries/queries.sql
 ```
+
+The `music-mysql` container is started by `astro dev start`. Adjust the
+password if you changed `MYSQL_ROOT_PASSWORD` in `.env`.
 
 ### 3. Running the Streamlit Interface
 
@@ -123,3 +130,5 @@ Docker must be running for integration tests.
 ## Notes
 
 Never commit real passwords. Use `.env.example` as a template for local setup.
+The `example` MySQL password in `.env.example` and the compose files is a
+throwaway credential for local development only.

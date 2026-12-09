@@ -5,7 +5,7 @@ SELECT *
 FROM Album AS al
 LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
-WHERE ar.name = 'The Beatles'
+WHERE ar.name = 'The Beatles';
 
 -- Find 10 Most Recent Dream Pop Releases
 SELECT al.title, al.release_date, ar.name AS artist_name
