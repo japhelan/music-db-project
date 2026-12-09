@@ -264,11 +264,11 @@ LIMIT 5;
 % -indexes implemented;
 % -why you selected them;
 % -alternative physical designs considered.
-The indexes below target columns frequently used in filters, joins, and ordering. Table \ref{tab:indexes} summarizes their primary access patterns and design trade-offs.
+The indexes below target columns frequently used in filters, joins, and ordering. Table \ref{tab:indexes} summarizes their primary access patterns and implementation notes.
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.24\textwidth}|X|X|}
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.16\textwidth}|>{\raggedright\arraybackslash}p{0.23\textwidth}|>{\raggedright\arraybackslash}p{0.30\textwidth}|X|}
     \hline
     Table & Indexed column(s) & Primary access pattern & Design note \\
     \hline
@@ -283,14 +283,73 @@ The indexes below target columns frequently used in filters, joins, and ordering
     \path{Listening_Instance} & \path{(user_id,listened_at)} & Supports filtering a user's listening history and ordering by listen time. & The leading \path{user_id} column supports user filtering as well as the foreign-key relationship. \\
     \hline
   \end{tabularx}
-  \caption{Indexes implemented and design alternatives}
+  \caption{Indexes implemented and implementation notes}
   \label{tab:indexes}
 \end{table}
+
+\FloatBarrier
 
 \section{Query-Processing and Performance Analysis}
 % F. Query-Processing and Performance Analysis
 % This should be one of the most important sections of your report. For representative queries, show relevant %EXPLAIN / EXPLAIN ANALYZE results, explain important parts of the execution plan, compare alternative physical designs where appropriate, provide measured performance results, and explain why performance changed.
 %Where appropriate, discuss B+ tree indexing, selectivity, sorting, index-provided ordering, external sorting, joins, alternative join algorithms, and I/O or cost considerations.
+\subsection{Measurement Setup}
+The tests used the project's MySQL database, which contained 1,000,326 album rows, and captured actual execution times with \texttt{EXPLAIN ANALYZE}. Each condition had five timed runs, each preceded by a same-query warm-up; the order of conditions was alternated. Times below are medians of the root-plan elapsed times, with the observed minimum and maximum in parentheses.
+
+For Q1--Q3, the unindexed access path was simulated with \texttt{IGNORE INDEX} hints for the relevant index, while the indexed condition used the normal optimizer plan. This avoids changing or dropping indexes in the persistent database; it approximates the unindexed plan but is not identical to testing a schema in which those indexes do not exist. Q4 was measured under the current index set. Q5 and Q5.5 compare two query formulations, not equivalent before-and-after index configurations.
+The exact SQL variants and individual timed samples are documented in \texttt{physical-design/repeated\_benchmarks.md}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.08\textwidth}|X|>{\raggedright\arraybackslash}p{0.30\textwidth}|}
+    \hline
+    Query & Tested condition & Median root time (range), ms \\
+    \hline
+    Q1 & No artist-name index (hinted) & 27.8 (27.5--28.5) \\
+    \hline
+    Q1 & \texttt{idx\_artist\_name} available & 0.856 (0.821--0.912) \\
+    \hline
+    Q2 & No release-order indexes (hinted) & 147 (147--149) \\
+    \hline
+    Q2 & Composite release-date/title index available & 0.0143 (0.0127--0.0174) \\
+    \hline
+    Q3 & No artist-name index (hinted) & 31.8 (31.6--32.6) \\
+    \hline
+    Q3 & \texttt{idx\_artist\_name} available & 5.50 (5.21--5.62) \\
+    \hline
+    Q4 & Ambient-techno query, current indexes & 0.191 (0.189--0.200) \\
+    \hline
+    Q5 & Original multi-listen query & 686 (686--688) \\
+    \hline
+    Q5.5 & Listen-count CTE formulation & 13.3 (12.7--13.5) \\
+    \hline
+  \end{tabularx}
+  \caption{Repeated warm-cache query timings from \texttt{EXPLAIN ANALYZE}}
+  \label{tab:query_timings}
+\end{table}
+
+\subsection{Q1: Artist Lookup}
+Without the artist-name index, MySQL scans the \texttt{Artist} table to find The Beatles, then uses nested-loop joins: the \texttt{Album\_Artist} primary key finds 754 associations and the \texttt{Album} primary key retrieves the corresponding releases. The median is 27.8 ms. With \texttt{idx\_artist\_name}, the name filter becomes a covering index lookup and the remaining joins retain their indexed lookups; the median falls to 0.856 ms. This is roughly a 32-fold reduction for this selective name search.
+
+\subsection{Q2: Ten Most Recent Releases}
+With both release-order indexes ignored, MySQL scans the album table and sorts the rows by release date and title before returning 10; the median is 147 ms. With \texttt{idx\_album\_release\_title}, the plan uses a covering B-tree index scan in the requested order and stops after 10 rows, with a median of 0.0143 ms. This large improvement applies to the top-N ordering pattern; the extra index also consumes storage and adds write-maintenance cost.
+
+\subsection{Q3: Releases on Elliott Smith's Labels}
+With the artist-name index ignored, finding Elliott Smith requires a scan; the CTE then materializes and deduplicates the associated label IDs, and the \texttt{Album.label\_id} index retrieves releases for those labels. The CTE materializes nine distinct label IDs. The median is 31.8 ms without the name index. With \texttt{idx\_artist\_name}, the selective artist lookup uses the index and the median falls to 5.50 ms. CTE materialization and subsequent nested-loop lookups remain in both plans, so the artist lookup is the main changed access path.
+
+\subsection{Q4: Ambient-Techno Artists}
+The current query has a median time of 0.191 ms. The plan uses the \texttt{Genre\_Album} primary key to find the 32 albums mapped to the genre, looks up their artists through the album--artist index and artist primary key, then sorts and aggregates the 35 joined rows into 22 artist groups. This is a measurement of the current query and index set, not a before-and-after index comparison; the selective starting lookup and small intermediate result make another query-specific index unlikely to help materially.
+
+\subsection{Q5: Albums with Multiple Listens}
+The original multi-listen query has a median time of 686 ms. Its CTE starts from \texttt{Album} and counts listens across the full album table; the plan performs roughly one million lookups into \texttt{Listening\_Instance}. It then joins artist, rating, and listening data, producing 146,242 intermediate rows before grouping into a temporary table and sorting for the top five.
+
+The listen-count CTE formulation has a median time of 13.3 ms. It scans about 22,094 listening rows through the \texttt{Listening\_Instance.album\_id} index, groups them into 4,096 album groups, and retains 1,479 albums with multiple listens before joining metadata. This greatly reduces the amount of data carried into later joins. However, Q5.5 is not semantically equivalent to Q5: it inner-joins ratings, has no \texttt{ORDER BY}, and can exclude unrated albums while returning an arbitrary five rows. Its timing demonstrates a more efficient plan shape, but is not a like-for-like performance result for the top-rated-albums question.
+
+\subsection{Overall Findings}
+The repeated measurements support the plan-based explanation: selective B-tree indexes improve artist-name searches, and the composite album index avoids a full scan and sort for the recent-releases top-N query. The multi-listen results suggest that reducing rows before joining is more important than adding unrelated indexes. The baseline comparisons use index hints rather than a physically separate pre-index database, and Q5.5 changes query semantics; these limitations should be considered when interpreting the measured differences.
+
+\FloatBarrier
 
 \section{Findings}
 % H. Findings and Lessons Learned

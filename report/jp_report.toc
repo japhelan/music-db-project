@@ -7,7 +7,14 @@
 \contentsline {section}{\numberline {3}Database Design}{4}{section.3}%
 \contentsline {section}{\numberline {4}Query Workload}{5}{section.4}%
 \contentsline {section}{\numberline {5}Physical Database Design}{10}{section.5}%
-\contentsline {section}{\numberline {6}Query-Processing and Performance Analysis}{10}{section.6}%
-\contentsline {section}{\numberline {7}Findings}{10}{section.7}%
-\contentsline {section}{\numberline {8}Code Documentation and Google Drive}{10}{section.8}%
-\contentsline {section}{\numberline {A}Relational Schema}{10}{appendix.A}%
+\contentsline {section}{\numberline {6}Query-Processing and Performance Analysis}{12}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Measurement Setup}{12}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Q1: Artist Lookup}{12}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Q2: Ten Most Recent Releases}{13}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Q3: Releases on Elliott Smith's Labels}{13}{subsection.6.4}%
+\contentsline {subsection}{\numberline {6.5}Q4: Ambient-Techno Artists}{13}{subsection.6.5}%
+\contentsline {subsection}{\numberline {6.6}Q5: Albums with Multiple Listens}{14}{subsection.6.6}%
+\contentsline {subsection}{\numberline {6.7}Overall Findings}{14}{subsection.6.7}%
+\contentsline {section}{\numberline {7}Findings}{14}{section.7}%
+\contentsline {section}{\numberline {8}Code Documentation and Google Drive}{14}{section.8}%
+\contentsline {section}{\numberline {A}Relational Schema}{14}{appendix.A}%
