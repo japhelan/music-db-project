@@ -31,7 +31,10 @@ def test_load_chunk_is_idempotent_across_overlapping_chunks(mysql_engine, tmp_pa
         assert result["expected"] == result["found"] == 2
 
     with mysql_engine.connect() as conn:
-        count = lambda table: conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
+
+        def count(table):
+            return conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
+
         assert count("Album") == 3
         assert count("Artist") == 1
         assert count("Album_Artist") == 3

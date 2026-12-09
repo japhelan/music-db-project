@@ -1,4 +1,6 @@
 -r requirements.txt
+# Provided by the Astro Runtime image; needed locally for DAG tests (airflow.sdk).
+apache-airflow>=3.0
 pytest>=8.0
-testcontainers[mysql]>=4.0
+testcontainers[mysql]>=4.15
 ruff>=0.9

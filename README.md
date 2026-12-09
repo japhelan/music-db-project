@@ -18,7 +18,6 @@ database, and generates synthetic listening history.
 - `interface/` - Streamlit app (search, filters, user and listening forms)
 - `physical-design/` - indexing experiments: EXPLAIN output, benchmarks, and analysis
 - `tests/` - unit, DAG, and MySQL integration tests
-- `docs/` - project design notes
 - `proposal/` - project proposal PDF
 - `report/` - final report PDF and ER diagram
 - `logs/` - Airflow logs (generated, not tracked)

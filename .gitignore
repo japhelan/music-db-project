@@ -46,3 +46,5 @@ data_acquisition/audit/
 # OS and editor files
 .DS_Store
 .vscode/
+
+docs/
