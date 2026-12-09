@@ -62,7 +62,7 @@ JOIN Album_Artist AS aa ON aa.artist_id = ar.id
 JOIN ambient_techno_albums AS ata ON ata.album_id = aa.album_id
 GROUP BY ar.name;
 
--- get percent change in release count from 1980-1990
+-- get release count from 1980-1990
 
 WITH release_counts AS (
     SELECT 

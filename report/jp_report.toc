@@ -1,0 +1,13 @@
+\contentsline {section}{\numberline {1}Introduction}{3}{section.1}%
+\contentsline {subsection}{\numberline {1.1}Problem and Motivation}{3}{subsection.1.1}%
+\contentsline {subsection}{\numberline {1.2}Application Goals}{3}{subsection.1.2}%
+\contentsline {section}{\numberline {2}Data}{3}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Data Sources}{3}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Data Acquisition}{4}{subsection.2.2}%
+\contentsline {section}{\numberline {3}Database Design}{4}{section.3}%
+\contentsline {section}{\numberline {4}Query Workload}{5}{section.4}%
+\contentsline {section}{\numberline {5}Physical Database Design}{10}{section.5}%
+\contentsline {section}{\numberline {6}Query-Processing and Performance Analysis}{10}{section.6}%
+\contentsline {section}{\numberline {7}Findings}{10}{section.7}%
+\contentsline {section}{\numberline {8}Code Documentation and Google Drive}{10}{section.8}%
+\contentsline {section}{\numberline {A}Relational Schema}{10}{appendix.A}%

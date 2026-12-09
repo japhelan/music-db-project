@@ -1,0 +1,425 @@
+\documentclass[12pt, letterpaper]{article}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{placeins}
+\usepackage{array}
+\usepackage{tabularx}
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  stringstyle=\color{red},
+  numbers=left,
+  frame=single,
+  breaklines=true
+}
+\begin{document}
+\title{DSCI 551 Course Project Report}
+\author{Jack Phelan}
+\date{\today}
+
+\maketitle
+
+\newpage
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+% A. Introduction
+% - problem
+% - motivation
+% - application goals
+\subsection{Problem and Motivation}
+As an avid music listener, I spend lots of time searching for new artists across forums and online databases, however, I have never found a good way of tracking my listening history. Streaming services offer monthly/annual summaries, websites ala rateyourmusic.com allow for tracking ratings, but no service I could find provided the comprehensive solution I desired.
+
+\subsection{Application Goals}
+My goals are the following:
+\begin{itemize}
+  \item Create a searchable database of albums and artists with meaningful metadata (genre, release year, etc.)
+  \item Enable personal tracking of album listening instances, with timestamps and ratings
+  \item Allow albums to be added to a personal library for future reference
+  \item Analyze listening patterns over time
+\end{itemize}
+
+\section{Data}
+% B. Data
+% -data sources;
+% -acquisition process;
+% -data characteristics;
+% -cleaning/transformation;
+% -final database size.
+\subsection{Data Sources}
+My main data source is the online music database MusicBrainz, a publicly available and maintained repository of music and metadata. The database tracks music releases, artists, and associated metadata such as genres, release dates, and labels.
+
+The other data component comes from the individual listening history; in practice this would be inserted into the database over time as the user listens.
+
+\subsection{Data Acquisition}
+I decided to create a Airflow pipeline to automate the data acquisition process from MusicBrainz, hypothetically allowing to update with new releases and metadata on a regular basis. The main code for the pipleine can be found in the project's repository \url{https://github.com/jackphelan/music-db-project}. A brief summary of the pipeline is as follows:
+\begin{itemize}
+  \item The pipeline creates a MySQL database from the provided schema (if it does not already exist)
+  \item Determines if the MusicBrainz dump has been downloaded locally (in a tar file). If yes, it proceeds to extract the contents; if not, it streams the data from the MusicBrainz API.
+  \item Based on chunks and total records of user-determined size, the pipeline stages jsonl files of data for downstream transformation and loading into the database.
+  \item CONTINUE THIS LATER !!!!
+\end{itemize}
+
+\section{Database Design}
+% C. Database Design
+% -ER model
+% -relational schema;
+% -keys and relationships;
+% -important design decisions.
+Figure \ref{fig:er_model} shows the database's Entity-Relationship model. The SQL implementation can be found in Appendix A (as well as in the project's github repo). Most entities and relationships are straightforward and self-explanatory. Important decisions came in normalization regarding separate tables like country, label, medium, as well as resolving the genre-album relationship and album-artist relationship with bridge tables.
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{er_model.png}
+  \caption{Entity-Relationship Model for the Music Database}
+  \label{fig:er_model}
+\end{figure}
+An important note is that each row in the database a specific album \textbf{release}, rather than a singular album. This means things like deluxes, anniversary releases, vinyl/cd releases, etc. all have their own instance. This was a deliberate decision, for it is the form the raw data comes in and enhances the specificity of the listening tracking, although at the cost of a bit more unintuitive search.
+
+\FloatBarrier
+
+\section{Query Workload}
+% D. Query Workload
+% For important queries, state the application question, show the SQL, and explain the important database operations involved.
+Most queries in this project filter albums and artists by attributes such as release date, genre, label, and country. Listening history is combined with this metadata to analyze listening patterns. The normalized schema means that many queries join several tables, often through the album--artist or genre--album bridge tables. The examples below are based on \texttt{queries.sql}; aggregation queries calculate measures at the appropriate grain before joining additional details. Each entry states the application question, shows the SQL, and summarizes the important operations.
+
+\subsection*{Q1: Releases by a specific artist}
+\textbf{Question:} Which releases are by The Beatles?
+
+\begin{lstlisting}[language=SQL]
+SELECT al.title, al.release_date
+FROM Artist AS ar
+JOIN Album_Artist AS aa ON aa.artist_id = ar.id
+JOIN Album AS al ON al.id = aa.album_id
+WHERE ar.name = 'The Beatles';
+\end{lstlisting}
+
+\textbf{Operations:} Filter artists by name, follow the artist-to-album
+bridge table, then retrieve the matching releases.
+
+\subsection*{Q2: Ten most recent dream-pop releases}
+\textbf{Question:} What are the 10 most recent album releases in the dream-pop genre?
+
+\begin{lstlisting}[language=SQL]
+SELECT al.title, al.release_date, ar.name AS artist_name
+FROM Album AS al
+LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
+LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
+LEFT JOIN Genre_Album AS ag ON ag.album_id = al.id
+LEFT JOIN Genre AS g ON g.id = ag.genre_id
+WHERE g.genre_name = 'dream pop'
+ORDER BY al.release_date DESC
+LIMIT 10;
+\end{lstlisting}
+
+\textbf{Operations:} Join releases to artists and to the genre--album bridge table, filter by genre name, sort by release date descending, and return the first 10 rows.
+
+\subsection*{Q3: Releases from Elliott Smith's labels}
+\textbf{Question:} Which releases are associated with labels that released an Elliott Smith album?
+
+\begin{lstlisting}[language=SQL]
+WITH elliott_smith_labels AS (
+    SELECT DISTINCT al.label_id
+    FROM Album AS al
+    JOIN Album_Artist AS aa ON aa.album_id = al.id
+    JOIN Artist AS ar ON ar.id = aa.artist_id
+    WHERE ar.name = 'Elliott Smith'
+      AND al.label_id IS NOT NULL
+)
+SELECT al.id AS album_id, ar.name AS artist_name,
+       al.title, al.release_date, al.label_id
+FROM Album AS al
+LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
+LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
+WHERE al.label_id IN (SELECT label_id FROM elliott_smith_labels);
+\end{lstlisting}
+
+\textbf{Operations:} Find Elliott Smith releases, materialize their distinct label IDs in a common table expression (CTE), then use those IDs to filter releases and retrieve artist names.
+
+\subsection*{Q4: Label with the most releases}
+\textbf{Question:} Which named label has released the most albums?
+
+\begin{lstlisting}[language=SQL]
+SELECT al.label_id, l.name, COUNT(*) AS release_count
+FROM Album AS al
+JOIN Label AS l ON l.id = al.label_id
+WHERE l.name <> '[no label]'
+GROUP BY al.label_id, l.name
+ORDER BY release_count DESC
+LIMIT 1;
+\end{lstlisting}
+
+\textbf{Operations:} Join releases to labels, exclude the placeholder label, group by label, count releases per group, sort by that count, and return the top result.
+
+\subsection*{Q5: Artists with ambient-techno releases}
+\textbf{Question:} Which artists have released an ambient-techno album, and how many such albums are associated with each artist?
+
+\begin{lstlisting}[language=SQL]
+WITH ambient_techno_albums AS (
+    SELECT DISTINCT al.id AS album_id
+    FROM Album AS al
+    JOIN Genre_Album AS ga ON ga.album_id = al.id
+    JOIN Genre AS g ON g.id = ga.genre_id
+    WHERE g.genre_name = 'ambient techno'
+)
+SELECT ar.name AS artist_name,
+       COUNT(DISTINCT ata.album_id) AS ambient_techno_album_count
+FROM ambient_techno_albums AS ata
+JOIN Album_Artist AS aa ON aa.album_id = ata.album_id
+JOIN Artist AS ar ON ar.id = aa.artist_id
+GROUP BY ar.name;
+\end{lstlisting}
+
+\textbf{Operations:} Filter albums through the genre mapping, use a CTE to identify matching releases, join those releases to artists, and group and count distinct albums per artist.
+
+\subsection*{Q6: Release counts by year, 1980--1990}
+\textbf{Question:} How many releases occurred in each year from 1980 through 1990, and which of those years had the most?
+
+\begin{lstlisting}[language=SQL]
+SELECT YEAR(al.release_date) AS release_year,
+       COUNT(*) AS release_count
+FROM Album AS al
+WHERE al.release_date >= '1980-01-01'
+  AND al.release_date < '1991-01-01'
+GROUP BY YEAR(al.release_date)
+ORDER BY release_count DESC;
+\end{lstlisting}
+
+\textbf{Operations:} Restrict rows to the requested date range, group releases by year, count each group, and sort years by their release counts.
+
+\subsection*{Q7: Users with the largest libraries}
+\textbf{Question:} Which five users have the largest album libraries?
+
+\begin{lstlisting}[language=SQL]
+SELECT u.id, u.name, COUNT(li.album_id) AS library_size
+FROM Library_Instance AS li
+JOIN `User` AS u ON u.id = li.user_id
+GROUP BY u.id, u.name
+ORDER BY library_size DESC
+LIMIT 5;
+\end{lstlisting}
+
+\textbf{Operations:} Join library entries to users, group entries by user, count albums per user, sort by library size, and return the top five.
+
+\subsection*{Q8: Highest-rated albums with multiple listens}
+\textbf{Question:} Which five albums with more than one listen have the highest average rating?
+
+\begin{lstlisting}[language=SQL]
+WITH listening_counts AS (
+    SELECT album_id, COUNT(*) AS listen_count
+    FROM Listening_Instance
+    GROUP BY album_id
+    HAVING COUNT(*) > 1
+),
+rating_averages AS (
+    SELECT album_id, AVG(score) AS average_rating
+    FROM Rating
+    GROUP BY album_id
+)
+SELECT al.id AS album_id, al.title, al.release_date,
+       ar.name AS artist_name, ra.average_rating, lc.listen_count
+FROM listening_counts AS lc
+JOIN Album AS al ON al.id = lc.album_id
+LEFT JOIN rating_averages AS ra ON ra.album_id = al.id
+LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
+LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
+ORDER BY ra.average_rating DESC, lc.listen_count DESC
+LIMIT 5;
+\end{lstlisting}
+
+\textbf{Operations:} Aggregate listening records by album and keep albums with multiple listens; separately average ratings by album; join those aggregates to album and artist metadata; sort by rating and listen count, then limit the output.
+
+\subsection*{Q9: Most-listened releases by UK artists}
+\textbf{Question:} Which five releases by UK artists have the most listening records?
+
+\begin{lstlisting}[language=SQL]
+WITH uk_albums AS (
+    SELECT al.id AS album_id, al.title, al.release_date,
+           ar.name AS artist_name
+    FROM Album AS al
+    JOIN Album_Artist AS aa ON aa.album_id = al.id
+    JOIN Artist AS ar ON ar.id = aa.artist_id
+    WHERE ar.country_id = 'GB'
+)
+SELECT ua.album_id, ua.title, ua.release_date, ua.artist_name,
+       COUNT(li.user_id) AS listen_count
+FROM uk_albums AS ua
+JOIN Listening_Instance AS li ON li.album_id = ua.album_id
+GROUP BY ua.album_id, ua.title, ua.release_date, ua.artist_name
+ORDER BY listen_count DESC
+LIMIT 5;
+\end{lstlisting}
+
+\textbf{Operations:} Filter artists by country, use a CTE to identify their releases, join those releases to listening records, group and count listens per release and artist, then return the five highest counts.
+
+\section{Physical Database Design}
+% E. Physical Database Design
+% -indexes considered;
+% -indexes implemented;
+% -why you selected them;
+% -alternative physical designs considered.
+The indexes below target columns frequently used in filters, joins, and ordering. Table \ref{tab:indexes} summarizes their primary access patterns and design trade-offs.
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.24\textwidth}|X|X|}
+    \hline
+    Table & Indexed column(s) & Primary access pattern & Design note \\
+    \hline
+    Album & \path{release_date} & Supports filtering and sorting releases by date. & A separate composite index also supports the title tie-break ordering in recent-release queries. \\
+    \hline
+    Album & \path{(release_date,title)} & Supports the date and title ordering used to retrieve the most recent releases. & The additional title column costs storage but can avoid a separate sort for this access pattern. \\
+    \hline
+    Artist & \path{name} & Supports lookups by artist name, avoiding a table scan for selective name searches. & Useful for artist-name filters; not needed for lookups by the primary key. \\
+    \hline
+    \path{Library_Instance} & \path{(user_id,date_added,id)} & Supports filtering a user's library and ordering it by date added and ID. & The leading \path{user_id} column supports user filtering as well as the foreign-key relationship. \\
+    \hline
+    \path{Listening_Instance} & \path{(user_id,listened_at)} & Supports filtering a user's listening history and ordering by listen time. & The leading \path{user_id} column supports user filtering as well as the foreign-key relationship. \\
+    \hline
+  \end{tabularx}
+  \caption{Indexes implemented and design alternatives}
+  \label{tab:indexes}
+\end{table}
+
+\section{Query-Processing and Performance Analysis}
+% F. Query-Processing and Performance Analysis
+% This should be one of the most important sections of your report. For representative queries, show relevant %EXPLAIN / EXPLAIN ANALYZE results, explain important parts of the execution plan, compare alternative physical designs where appropriate, provide measured performance results, and explain why performance changed.
+%Where appropriate, discuss B+ tree indexing, selectivity, sorting, index-provided ordering, external sorting, joins, alternative join algorithms, and I/O or cost considerations.
+
+\section{Findings}
+% H. Findings and Lessons Learned
+% -important database-design findings
+% -interesting performance results
+% -unexpected optimizer behavior
+% -limitations
+% -possible improvements
+
+\section{Code Documentation and Google Drive}
+% Students must organize/document their project code, upload the relevant code and reproducibility materials to a Google Drive folder, and include a shareable Google Drive link in the final report.
+
+\appendix
+\section{Relational Schema}
+\begin{lstlisting}[language=SQL]
+CREATE TABLE IF NOT EXISTS Country (
+    id CHAR(2) NOT NULL,
+    name VARCHAR(50) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS Label (
+    id INT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(50) NOT NULL,
+    musicbrainz_id CHAR(36) UNIQUE,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS Medium (
+    id INT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(50) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (name)
+);
+
+CREATE TABLE IF NOT EXISTS Genre (
+    id INT NOT NULL AUTO_INCREMENT,
+    genre_name VARCHAR(100) NOT NULL UNIQUE,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `User` (
+    id INT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(50) NOT NULL,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS Artist (
+    id INT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    musicbrainz_id CHAR(36) UNIQUE,
+    dob DATE,
+    country_id CHAR(2),
+    PRIMARY KEY (id),
+    FOREIGN KEY (country_id) REFERENCES Country(id)
+);
+
+CREATE TABLE IF NOT EXISTS Album (
+    id INT NOT NULL AUTO_INCREMENT,
+    title VARCHAR(255) NOT NULL,
+    label_id INT,
+    release_date DATE,
+    musicbrainz_id CHAR(36) UNIQUE,
+    PRIMARY KEY (id),
+    FOREIGN KEY (label_id) REFERENCES Label(id)
+);
+
+CREATE TABLE IF NOT EXISTS Album_Artist (
+    artist_id INT NOT NULL,
+    album_id INT NOT NULL,
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (artist_id, album_id),
+    FOREIGN KEY (artist_id) REFERENCES Artist(id),
+    FOREIGN KEY (album_id) REFERENCES Album(id)
+);
+
+CREATE TABLE IF NOT EXISTS Genre_Album (
+    genre_id INT NOT NULL,
+    album_id INT NOT NULL,
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (genre_id, album_id),
+    FOREIGN KEY (genre_id) REFERENCES Genre(id),
+    FOREIGN KEY (album_id) REFERENCES Album(id)
+);
+
+CREATE TABLE IF NOT EXISTS Rating (
+    id INT NOT NULL AUTO_INCREMENT,
+    score INT NOT NULL,
+    user_id INT NOT NULL,
+    album_id INT NOT NULL,
+    date_rated DATE NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (user_id, album_id),
+    FOREIGN KEY (user_id) REFERENCES `User`(id),
+    FOREIGN KEY (album_id) REFERENCES Album(id),
+    CHECK (score >= 1 AND score <= 5)
+);
+
+CREATE TABLE IF NOT EXISTS Library_Instance (
+    id INT NOT NULL AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    album_id INT NOT NULL,
+    date_added DATE NOT NULL,
+    is_favorite BOOL NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (id),
+    UNIQUE (user_id, album_id),
+    FOREIGN KEY (user_id) REFERENCES `User`(id),
+    FOREIGN KEY (album_id) REFERENCES Album(id)
+);
+
+CREATE TABLE IF NOT EXISTS Listening_Instance (
+    id INT NOT NULL AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    album_id INT NOT NULL,
+    listened_at DATETIME NOT NULL,
+    medium_id INT,
+    first_listen BOOLEAN,
+    first_listened_at DATETIME,
+    PRIMARY KEY (id),
+    FOREIGN KEY (user_id) REFERENCES `User`(id),
+    FOREIGN KEY (album_id) REFERENCES Album(id),
+    FOREIGN KEY (medium_id) REFERENCES Medium(id)
+);
+
+INSERT IGNORE INTO Medium (name) VALUES
+    ('CD'), ('Digital Media'), ('Vinyl'), ('12" Vinyl'), ('7" Vinyl'),
+    ('Cassette'), ('DVD'), ('Blu-ray'), ('SACD'), ('Other');
+
+\end{lstlisting}
+
+\end{document}
