@@ -2,7 +2,7 @@ from airflow.models import DagBag
 
 
 def test_pipeline_dag_runs_schema_acquire_load_then_synthetic_data():
-    dag_bag = DagBag(dag_folder="dags", include_examples=False)
+    dag_bag = DagBag(dag_folder="dags")
     assert not dag_bag.import_errors, dag_bag.import_errors
     assert list(dag_bag.dags) == ["music_pipeline"]
     dag = dag_bag.dags["music_pipeline"]

@@ -1,8 +1,12 @@
+import os
 from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
 from testcontainers.community.mysql import MySqlContainer
+
+# Airflow versions differ on loading example DAGs by default; keep DagBag to this project's DAGs.
+os.environ.setdefault("AIRFLOW__CORE__LOAD_EXAMPLES", "False")
 
 
 @pytest.fixture(scope="module")
