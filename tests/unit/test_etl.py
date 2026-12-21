@@ -8,6 +8,10 @@ from include.etl import (
 )
 
 
+def group(index, **fields):
+    return {"id": f"group-{index}", "title": f"Group {index}", **fields}
+
+
 @pytest.fixture
 def records():
     return [
@@ -17,6 +21,7 @@ def records():
             "date": "2018-01-01",
             "country": "US",
             "country_name": "United States",
+            "release_group": group(1),
             "artist_credits": [
                 {"artist": {"id": "artist-1", "name": "Artist One"}},
                 {"artist": {"id": "artist-2", "name": "Artist Two"}},
@@ -30,6 +35,7 @@ def records():
             "date": "2018",
             "country": "GB",
             "country_name": "United Kingdom",
+            "release_group": group(2),
             "artist_credits": [
                 {"artist": {"id": "artist-1", "name": "Artist One"}},
             ],
@@ -42,6 +48,7 @@ def records():
             "date": None,
             "country": None,
             "country_name": None,
+            "release_group": group(3),
             "artist_credits": [],
             "labels": [],
             "genres": [],
@@ -72,6 +79,13 @@ def test_normalize_source_record():
         "title": "A",
         "date": "2018",
         "country": "US",
+        "release-group": {
+            "id": "group-1",
+            "title": "Group",
+            "primary-type": "Album",
+            "first-release-date": "2017-05",
+            "secondary-types": ["Live"],
+        },
         "release-event-list": [
             {"area": {"name": "United States"}},
         ],
@@ -92,12 +106,27 @@ def test_normalize_source_record():
         "date": "2018",
         "country": "US",
         "country_name": "United States",
+        "release_group": {
+            "id": "group-1",
+            "title": "Group",
+            "primary_type": "Album",
+            "first_release_date": "2017-05",
+        },
         "artist_credits": [
             {"artist": {"id": "artist-1", "name": "Artist One"}},
         ],
         "labels": [{"id": "label-1", "name": "Sub Pop"}],
         "genres": ["rock"],
     }
+
+
+def test_normalize_source_record_falls_back_to_release_group_type():
+    raw = {"release-group": {"id": "group-1", "title": "G", "type": "EP"}}
+
+    assert normalize_source_record(raw)["release_group"]["primary_type"] == "EP"
+    assert normalize_source_record({"release-group": {"title": "no id"}})[
+        "release_group"
+    ] is None
 
 
 def test_normalize_source_record_reads_dump_labels_and_release_events():
@@ -181,6 +210,7 @@ def test_transform_sets_artist_country_and_registers_country_rows():
         "title": "A",
         "country": "JP",
         "country_name": "Japan",
+        "release_group": group(1),
         "artist_credits": [
             {"artist": {"id": "artist-1", "name": "One", "country": "gb"}},
             {"artist": {"id": "artist-2", "name": "Two", "country": "JP"}},
@@ -213,6 +243,7 @@ def test_country_names_use_lookup_then_source_name_then_code():
             "title": album_id,
             "country": country,
             "country_name": country_name,
+            "release_group": group(album_id),
             "artist_credits": [{"artist": artist}],
         }
 
@@ -239,8 +270,8 @@ def test_transform_keeps_first_known_artist_country():
         {"artist": {"id": "a", "name": "A", "country": "SE"}},
     ]
     records = [
-        {"id": "r1", "title": "R1", "artist_credits": credits[:1]},
-        {"id": "r2", "title": "R2", "artist_credits": credits[1:]},
+        {"id": "r1", "title": "R1", "release_group": group(1), "artist_credits": credits[:1]},
+        {"id": "r2", "title": "R2", "release_group": group(2), "artist_credits": credits[1:]},
     ]
 
     result = transform_records(records)
@@ -249,24 +280,108 @@ def test_transform_keeps_first_known_artist_country():
 
 
 def test_transform_normalizes_partial_release_dates(records):
-    records.append({"id": "album-4", "title": "D", "date": "2018-05"})
-    albums = transform_records(records)["album_list"]
+    records.append(
+        {"id": "album-4", "title": "D", "date": "2018-05", "release_group": group(4)}
+    )
+    releases = transform_records(records)["release_list"]
 
-    assert albums[0]["release_date"] == "2018-01-01"
-    assert albums[1]["release_date"] == "2018-01-01"
-    assert albums[2]["release_date"] is None
-    assert albums[3]["release_date"] == "2018-05-01"
-    assert [album["release_date_precision"] for album in albums] == [
+    assert releases[0]["release_date"] == "2018-01-01"
+    assert releases[1]["release_date"] == "2018-01-01"
+    assert releases[2]["release_date"] is None
+    assert releases[3]["release_date"] == "2018-05-01"
+    assert [release["release_date_precision"] for release in releases] == [
         "day", "year", None, "month",
     ]
 
 
 def test_invalid_release_date_does_not_get_a_precision():
-    album = transform_records([{"id": "invalid", "title": "Invalid", "date": "2018-13"}])[
-        "album_list"
-    ][0]
-    assert album["release_date"] is None
-    assert album["release_date_precision"] is None
+    result = transform_records(
+        [{"id": "invalid", "title": "Invalid", "date": "2018-13", "release_group": group(1)}]
+    )
+    release, album = result["release_list"][0], result["album_list"][0]
+    assert release["release_date"] is None
+    assert release["release_date_precision"] is None
+    assert album["first_release_date"] is None
+    assert album["first_release_date_precision"] is None
+
+
+def test_transform_groups_releases_into_one_album():
+    shared = group(1, primary_type="Album", first_release_date="1966")
+    records = [
+        {
+            "id": "r-us", "title": "Revolver (US)", "date": "1966-08-08", "country": "US",
+            "release_group": shared,
+            "artist_credits": [
+                {"artist": {"id": "a-1", "name": "Lead"}},
+                {"artist": {"id": "a-2", "name": "Guest"}},
+            ],
+            "labels": [{"id": "l-1", "name": "Capitol"}],
+            "genres": ["rock"],
+        },
+        {
+            "id": "r-uk", "title": "Revolver", "date": "1966-08-05", "country": "GB",
+            "release_group": {**shared, "first_release_date": None},
+            "artist_credits": [
+                {"artist": {"id": "a-2", "name": "Guest"}},
+                {"artist": {"id": "a-1", "name": "Lead"}},
+            ],
+            "labels": [{"id": "l-2", "name": "Parlophone"}],
+            "genres": ["rock", "psychedelia"],
+        },
+    ]
+
+    result = transform_records(records)
+
+    assert result["album_list"] == [
+        {
+            "title": "Group 1",
+            "primary_type": "Album",
+            "first_release_date": "1966-01-01",
+            "first_release_date_precision": "year",
+            "musicbrainz_id": "group-1",
+        }
+    ]
+    assert [r["musicbrainz_id"] for r in result["release_list"]] == ["r-us", "r-uk"]
+    assert {r["album_musicbrainz_id"] for r in result["release_list"]} == {"group-1"}
+    assert [(r["label_musicbrainz_id"], r["country_id"]) for r in result["release_list"]] == [
+        ("l-1", "US"),
+        ("l-2", "GB"),
+    ]
+    assert {
+        (item["artist_musicbrainz_id"], item["is_primary"])
+        for item in result["album_artist_list"]
+    } == {("a-1", True), ("a-2", True)}
+    assert result["genre_album_list"] == [
+        {"genre_name": "psychedelia", "album_musicbrainz_id": "group-1"},
+        {"genre_name": "rock", "album_musicbrainz_id": "group-1"},
+    ]
+
+
+def test_album_first_release_date_is_the_earliest_known_date():
+    def record(index, date, first=None):
+        return {
+            "id": f"r{index}", "title": "T", "date": date,
+            "release_group": group(1, first_release_date=first),
+        }
+
+    album = transform_records(
+        [record(1, "2001-06"), record(2, "2000-03-04"), record(3, None), record(4, "2000")]
+    )["album_list"][0]
+
+    assert (album["first_release_date"], album["first_release_date_precision"]) == (
+        "2000-01-01", "year",
+    )
+    album = transform_records([record(1, "2001-06", first="1999-12-31")])["album_list"][0]
+    assert (album["first_release_date"], album["first_release_date_precision"]) == (
+        "1999-12-31", "day",
+    )
+
+
+def test_transform_requires_a_release_group():
+    with pytest.raises(ValueError, match="release_group is required"):
+        transform_records([{"id": "r1", "title": "No group"}])
+    with pytest.raises(ValueError, match="release group musicbrainz_id"):
+        transform_records([{"id": "r1", "title": "T", "release_group": {"title": "T"}}])
 
 
 @pytest.mark.parametrize(
@@ -285,6 +400,7 @@ def test_transform_rejects_invalid_required_values(field, value):
         "date": "2018",
         "country": "US",
         "country_name": "United States",
+        "release_group": group(1),
         "artist_credits": [],
         "labels": [],
         "genres": [],

@@ -35,6 +35,7 @@ ID_TABLES = {
     "Label": "musicbrainz_id",
     "Artist": "musicbrainz_id",
     "Album": "musicbrainz_id",
+    "Release": "musicbrainz_id",
     "Genre": "genre_name",
 }
 
@@ -227,7 +228,7 @@ def fetch_ids(connection, table: str, keys: list[str]) -> dict[str, int]:
         return {}
     result = connection.execute(
         text(
-            f"SELECT id, {key_column} FROM {table} WHERE {key_column} IN :keys"
+            f"SELECT id, {key_column} FROM `{table}` WHERE {key_column} IN :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": keys},
     )
@@ -238,6 +239,7 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
     """Transform and load one chunk in a single idempotent transaction."""
     transformed = transform_records(read_chunk(chunk_path))
     albums = transformed["album_list"]
+    releases = transformed["release_list"]
     skipped = {"album_artist": 0, "genre_album": 0}
 
     with engine.begin() as conn:
@@ -285,36 +287,80 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
             conn,
             "Label",
             sorted(
-                {a["label_musicbrainz_id"] for a in albums if a["label_musicbrainz_id"]}
+                {
+                    r["label_musicbrainz_id"]
+                    for r in releases
+                    if r["label_musicbrainz_id"]
+                }
             ),
         )
         if albums:
+            # MySQL applies the assignments left to right, so the precision must
+            # be updated before first_release_date: both compare against the
+            # stored date. A tie keeps the stored (possibly coarser) precision.
             conn.execute(
                 text("""
                     INSERT INTO Album
-                        (title, release_date, release_date_precision, musicbrainz_id, label_id)
+                        (title, primary_type, first_release_date,
+                         first_release_date_precision, musicbrainz_id)
                     VALUES
-                        (:title, :release_date, :release_date_precision, :musicbrainz_id, :label_id)
+                        (:title, :primary_type, :first_release_date,
+                         :first_release_date_precision, :musicbrainz_id)
                     ON DUPLICATE KEY UPDATE
                         title = VALUES(title),
-                        release_date = VALUES(release_date),
-                        release_date_precision = VALUES(release_date_precision),
-                        label_id = VALUES(label_id)
+                        primary_type = COALESCE(VALUES(primary_type), primary_type),
+                        first_release_date_precision = IF(
+                            VALUES(first_release_date) IS NOT NULL
+                                AND (first_release_date IS NULL
+                                     OR VALUES(first_release_date) < first_release_date),
+                            VALUES(first_release_date_precision),
+                            first_release_date_precision),
+                        first_release_date = IF(
+                            VALUES(first_release_date) IS NOT NULL
+                                AND (first_release_date IS NULL
+                                     OR VALUES(first_release_date) < first_release_date),
+                            VALUES(first_release_date),
+                            first_release_date)
                 """),
-                [
-                    {
-                        "title": album["title"],
-                        "release_date": album["release_date"],
-                        "release_date_precision": album["release_date_precision"],
-                        "musicbrainz_id": album["musicbrainz_id"],
-                        "label_id": label_ids.get(album["label_musicbrainz_id"]),
-                    }
-                    for album in albums
-                ],
+                albums,
             )
 
         album_mbids = [album["musicbrainz_id"] for album in albums]
         album_ids = fetch_ids(conn, "Album", album_mbids)
+
+        if releases:
+            conn.execute(
+                text("""
+                    INSERT INTO `Release`
+                        (album_id, title, label_id, country_id, release_date,
+                         release_date_precision, musicbrainz_id)
+                    VALUES
+                        (:album_id, :title, :label_id, :country_id, :release_date,
+                         :release_date_precision, :musicbrainz_id)
+                    ON DUPLICATE KEY UPDATE
+                        album_id = VALUES(album_id),
+                        title = VALUES(title),
+                        label_id = VALUES(label_id),
+                        country_id = VALUES(country_id),
+                        release_date = VALUES(release_date),
+                        release_date_precision = VALUES(release_date_precision)
+                """),
+                [
+                    {
+                        "album_id": album_ids[release["album_musicbrainz_id"]],
+                        "title": release["title"],
+                        "label_id": label_ids.get(release["label_musicbrainz_id"]),
+                        "country_id": release["country_id"],
+                        "release_date": release["release_date"],
+                        "release_date_precision": release["release_date_precision"],
+                        "musicbrainz_id": release["musicbrainz_id"],
+                    }
+                    for release in releases
+                ],
+            )
+
+        release_mbids = [release["musicbrainz_id"] for release in releases]
+        release_ids = fetch_ids(conn, "Release", release_mbids)
 
         artist_ids = fetch_ids(
             conn,
@@ -342,7 +388,7 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
                 text("""
                     INSERT INTO Album_Artist (artist_id, album_id, is_primary)
                     VALUES (:artist_id, :album_id, :is_primary)
-                    ON DUPLICATE KEY UPDATE is_primary = VALUES(is_primary)
+                    ON DUPLICATE KEY UPDATE is_primary = (is_primary OR VALUES(is_primary))
                 """),
                 album_artist_rows,
             )
@@ -373,8 +419,10 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
 
     return {
         "chunk": chunk_path.name,
-        "expected": len(set(album_mbids)),
-        "found": len(album_ids),
+        "expected": len(set(release_mbids)),
+        "found": len(release_ids),
+        "albums_expected": len(set(album_mbids)),
+        "albums_found": len(album_ids),
         "skipped": skipped,
     }
 
@@ -387,7 +435,12 @@ def finalize_run(
 ) -> Path:
     """Fail on any load mismatch, then keep an audit manifest and drop staging."""
     manifest = json.loads((run_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
-    mismatched = [r["chunk"] for r in load_results if r["expected"] != r["found"]]
+    mismatched = [
+        r["chunk"]
+        for r in load_results
+        if r["expected"] != r["found"]
+        or r.get("albums_expected", 0) != r.get("albums_found", 0)
+    ]
 
     audit = {
         "run_id": run_id,
@@ -398,8 +451,8 @@ def finalize_run(
             for chunk in manifest["chunks"]
         ],
         "load_results": load_results,
-        "albums_expected": sum(r["expected"] for r in load_results),
-        "albums_found": sum(r["found"] for r in load_results),
+        "releases_expected": sum(r["expected"] for r in load_results),
+        "releases_found": sum(r["found"] for r in load_results),
     }
     audit_path = audit_dir / f"{safe_run_id(run_id)}.json"
     write_json_atomic(audit_path, audit)

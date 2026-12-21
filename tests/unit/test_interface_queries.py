@@ -56,6 +56,16 @@ def test_build_search_query_has_safe_defaults():
     assert params == [25, 0]
 
 
+def test_search_returns_one_row_per_album_and_filters_labels_through_releases():
+    sql, _ = build_search_query(label_ids=[2])
+
+    assert "ORDER BY al.first_release_date DESC" in sql
+    assert "AS release_count" in sql
+    assert "rel.label_id IN (%s)" in sql
+    assert "al.label_id" not in sql
+    assert "al.release_date" not in sql
+
+
 def test_album_lookup_is_limited_and_parameterized():
     sql, params = build_album_lookup_query(
         " blue ", limit=20, offset=40, artist_text=" Miles "

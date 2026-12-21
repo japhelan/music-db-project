@@ -4,7 +4,7 @@
 
 This project builds a MySQL music database from MusicBrainz release data.
 A single Airflow pipeline acquires the release data, normalizes artists,
-labels, countries, albums, genres, and relationships, loads them into the
+labels, countries, albums (release groups), releases, genres, and relationships, loads them into the
 database, and generates synthetic listening history.
 
 ## Repository Structure
@@ -44,14 +44,46 @@ One Airflow DAG, `music_pipeline`, builds the whole database:
 5. `generate_synthetic_data` - replaces the seeded synthetic users and their
    library, listening, and rating history (first-listen columns included).
 
-`Album.release_date` stores the earliest possible date for year-only or
-month-only source dates so existing date filters and ordering continue to work.
-`Album.release_date_precision` records whether the source specified a year,
-month, or day; use it whenever displaying or interpreting the date. Date-window
-filtering also compares the earliest possible date. For records loaded before
-this migration, precision is unknown and cannot be inferred from the stored
-date. Rerunning the pipeline restores precision for releases it reloads; the
-normal date and record limits still apply.
+### Data model: albums and releases
+
+An **`Album`** is a MusicBrainz *release group*: one row per album, however many
+times it was released. A **`Release`** (quoted as `` `Release` `` in SQL, because
+`RELEASE` is a reserved word) is one specific issue of an album, with its own
+label, country, and date. Artists, genres, ratings, library entries, and
+listening history attach to the album, so a user has one rating and one library
+entry per album rather than one per issue.
+
+- `Album.first_release_date` is the earliest known date across the album's
+  releases and the source's own first-release date. The loader keeps the earliest
+  date and, on a tie, the coarser precision.
+- `Release.release_date` and `Album.first_release_date` store the earliest
+  possible date for year-only or month-only source dates so date filters and
+  ordering keep working. `release_date_precision` and
+  `first_release_date_precision` record whether the source gave a year, month, or
+  day; use them whenever displaying or interpreting a date. Date-window filtering
+  compares the earliest possible date.
+- Every release must carry a `release-group` in the source dump. Records without
+  one are rejected and counted in the staging manifest.
+- With a date range or `MUSIC_RELEASES_MAX_RECORDS`, only the releases that match
+  are loaded, so an album's first release date reflects the loaded releases (and
+  the source's own first-release date when present).
+
+**Upgrading an existing database.** Migration `008` converts a database with the
+old one-row-per-release `Album` table. It renames that table to `Release`, creates
+the new `Album` table, and **deletes all user activity** (ratings, library
+entries, and listening history) and the album-artist and album-genre links,
+because they reference release ids that cannot be mapped to albums. User accounts
+are kept. Run the pipeline afterwards: each release it reloads is linked to its
+album, and synthetic data is regenerated. Converted releases that are not
+reloaded keep a `NULL` `album_id` and do not appear in the app. Back up the
+database first if you need the old activity:
+
+```bash
+docker exec music-mysql mysqldump -uroot -pexample music > music-backup.sql
+```
+
+The migration only runs its destructive steps while the old table is present, so
+rerunning the pipeline afterwards does not reset new activity.
 
 ```bash
 cp .env.example .env
@@ -112,6 +144,7 @@ GRANT SELECT ON music.Medium TO 'music_app'@'%';
 GRANT SELECT ON music.Genre TO 'music_app'@'%';
 GRANT SELECT ON music.Artist TO 'music_app'@'%';
 GRANT SELECT ON music.Album TO 'music_app'@'%';
+GRANT SELECT ON music.`Release` TO 'music_app'@'%';
 GRANT SELECT ON music.Album_Artist TO 'music_app'@'%';
 GRANT SELECT ON music.Genre_Album TO 'music_app'@'%';
 GRANT SELECT, INSERT, UPDATE ON music.`User` TO 'music_app'@'%';
@@ -146,8 +179,10 @@ and average rating, plus forms to record listening instances. Listening history 
 flags/dates and per-user listen counts; album search shows total listens.
 Search must be submitted, and the interface loads only the selected view.
 To choose an album for listening or library forms, search by title or artist;
-an optional artist filter and paging help narrow or browse the matches. Release
-dates and album IDs distinguish similarly named releases.
+an optional artist filter and paging help narrow or browse the matches. Each
+album appears once, with its release count, labels, and first release date; the
+first release date and album IDs distinguish similarly named albums. Existing
+accounts must be granted `SELECT` on `Release` as above.
 
 The app binds to localhost by default. **Do not expose it publicly as-is:**
 deployments still need HTTPS, login and registration rate limiting, secure account

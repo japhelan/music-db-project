@@ -82,6 +82,29 @@ def find_country_name(raw: dict[str, Any]) -> str | None:
     return fallback
 
 
+def normalize_release_group(raw: Any) -> dict[str, Any] | None:
+    """Keep the release-group fields that define an album."""
+    if not isinstance(raw, dict) or not raw.get("id"):
+        return None
+    return {
+        "id": raw["id"],
+        "title": raw.get("title"),
+        "primary_type": raw.get("primary-type") or raw.get("type"),
+        "first_release_date": raw.get("first-release-date"),
+    }
+
+
+def earlier_date(
+    current: tuple[str | None, str | None], candidate: tuple[str | None, str | None]
+) -> tuple[str | None, str | None]:
+    """Return the earlier (date, precision); on a tie keep the current one."""
+    if candidate[0] is None:
+        return current
+    if current[0] is None or candidate[0] < current[0]:
+        return candidate
+    return current
+
+
 def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
     genres = []
     # Dump records use "genres"/"tags"; search API records use "tag-list";
@@ -97,6 +120,7 @@ def normalize_source_record(raw: dict[str, Any]) -> dict[str, Any]:
         "date": raw.get("date"),
         "country": raw.get("country"),
         "country_name": find_country_name(raw),
+        "release_group": normalize_release_group(raw.get("release-group")),
         "artist_credits": [
             credit
             for credit in as_list(raw.get("artist-credit"))
@@ -171,7 +195,8 @@ def add_country(
 def transform_records(
     records: list[dict[str, Any]],
 ) -> dict[str, list[dict[str, Any]] | list[str]]:
-    albums = []
+    albums = {}
+    releases = []
     countries = {}
     labels = {}
     artists = {}
@@ -180,8 +205,20 @@ def transform_records(
     genre_albums = set()
 
     for record in records:
-        album_id = required_text(record.get("id"), "musicbrainz_id", 36)
+        release_id = required_text(record.get("id"), "musicbrainz_id", 36)
         title = required_text(record.get("title"), "title", 255)
+
+        group = record.get("release_group")
+        if not isinstance(group, dict):
+            raise ValueError("release_group is required")
+        album_id = required_text(group.get("id"), "release group musicbrainz_id", 36)
+        album_title = required_text(group.get("title") or title, "album title", 255)
+        primary_type = group.get("primary_type")
+        primary_type = (
+            required_text(primary_type, "primary type", 50)
+            if isinstance(primary_type, str) and primary_type.strip()
+            else None
+        )
 
         country_code = record.get("country")
         if country_code is not None:
@@ -208,14 +245,41 @@ def transform_records(
                 label_id = label_mb_id
 
         release_date, release_date_precision = parse_release_date(record.get("date"))
-        albums.append(
+        releases.append(
             {
                 "title": title,
                 "release_date": release_date,
                 "release_date_precision": release_date_precision,
-                "musicbrainz_id": album_id,
+                "musicbrainz_id": release_id,
+                "album_musicbrainz_id": album_id,
                 "label_musicbrainz_id": label_id,
+                "country_id": country_code or None,
             }
+        )
+
+        # An album's first release date is the earliest of the source's own
+        # first-release-date and the dates of the releases seen.
+        first_date = earlier_date(
+            parse_release_date(group.get("first_release_date")),
+            (release_date, release_date_precision),
+        )
+        album = albums.setdefault(
+            album_id,
+            {
+                "title": album_title,
+                "primary_type": primary_type,
+                "first_release_date": None,
+                "first_release_date_precision": None,
+                "musicbrainz_id": album_id,
+            },
+        )
+        album["primary_type"] = album["primary_type"] or primary_type
+        (
+            album["first_release_date"],
+            album["first_release_date_precision"],
+        ) = earlier_date(
+            (album["first_release_date"], album["first_release_date_precision"]),
+            first_date,
         )
 
         for index, credit in enumerate(as_list(record.get("artist_credits"))):
@@ -241,11 +305,15 @@ def transform_records(
             )
             if entry["country_id"] is None:
                 entry["country_id"] = artist_country
-            album_artists[(artist_mb_id, album_id)] = {
-                "artist_musicbrainz_id": artist_mb_id,
-                "album_musicbrainz_id": album_id,
-                "is_primary": index == 0,
-            }
+            link = album_artists.setdefault(
+                (artist_mb_id, album_id),
+                {
+                    "artist_musicbrainz_id": artist_mb_id,
+                    "album_musicbrainz_id": album_id,
+                    "is_primary": False,
+                },
+            )
+            link["is_primary"] = link["is_primary"] or index == 0
 
         for genre_name in as_list(record.get("genres")):
             genre_name = required_text(genre_name, "genre name", 100)
@@ -255,7 +323,8 @@ def transform_records(
     return {
         "country_list": [countries[key] for key in sorted(countries)],
         "label_list": [labels[key] for key in sorted(labels)],
-        "album_list": albums,
+        "album_list": [albums[key] for key in sorted(albums)],
+        "release_list": releases,
         "artist_list": [artists[key] for key in sorted(artists)],
         "genre_list": sorted(genres),
         "album_artist_list": [album_artists[key] for key in sorted(album_artists)],

@@ -42,15 +42,33 @@ CREATE TABLE IF NOT EXISTS Artist (
     FOREIGN KEY (country_id) REFERENCES Country(id)
 );
 
-CREATE TABLE IF NOT EXISTS Album (  
+-- An album is a MusicBrainz release group: one row per album, however many
+-- times it was released. first_release_date is the earliest known release date.
+CREATE TABLE IF NOT EXISTS Album (
     id INT NOT NULL AUTO_INCREMENT,
     title VARCHAR(255) NOT NULL,
+    primary_type VARCHAR(50),
+    first_release_date DATE,
+    first_release_date_precision ENUM('year', 'month', 'day'),
+    musicbrainz_id CHAR(36) UNIQUE,
+    PRIMARY KEY (id)
+);
+
+-- A specific issue of an album (country, label, date). album_id is only NULL
+-- for releases converted from an older database until the pipeline reloads them.
+CREATE TABLE IF NOT EXISTS `Release` (
+    id INT NOT NULL AUTO_INCREMENT,
+    album_id INT,
+    title VARCHAR(255) NOT NULL,
     label_id INT,
+    country_id CHAR(2),
     release_date DATE,
     release_date_precision ENUM('year', 'month', 'day'),
     musicbrainz_id CHAR(36) UNIQUE,
     PRIMARY KEY (id),
-    FOREIGN KEY (label_id) REFERENCES Label(id)
+    FOREIGN KEY (album_id) REFERENCES Album(id),
+    FOREIGN KEY (label_id) REFERENCES Label(id),
+    FOREIGN KEY (country_id) REFERENCES Country(id)
 );
 
 CREATE TABLE IF NOT EXISTS Album_Artist (

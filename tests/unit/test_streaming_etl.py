@@ -18,7 +18,14 @@ def make_archive(path, lines, extra_files=None):
 
 
 def release(index, **overrides):
-    return json.dumps({"id": f"album-{index}", "title": f"T{index}", **overrides})
+    return json.dumps(
+        {
+            "id": f"album-{index}",
+            "title": f"T{index}",
+            "release-group": {"id": f"group-{index}", "title": f"T{index}"},
+            **overrides,
+        }
+    )
 
 
 def test_stage_chunks_ignores_archive_metadata_files(tmp_path):
@@ -93,7 +100,25 @@ def test_finalize_run_keeps_audit_and_removes_staging(tmp_path):
     audit_path = finalize_run(run_dir, tmp_path / "audit", "manual__1", results)
 
     assert not run_dir.exists()
-    assert json.loads(audit_path.read_text())["albums_found"] == 2
+    assert json.loads(audit_path.read_text())["releases_found"] == 2
+
+
+def test_finalize_run_fails_when_albums_are_missing(tmp_path):
+    archive = tmp_path / "releases.tar.xz"
+    make_archive(archive, [release(1)])
+    run_dir = tmp_path / "run"
+    stage_chunks(archive, run_dir, chunk_size=1)
+    results = [
+        {
+            "chunk": "chunk-0000001.jsonl", "expected": 1, "found": 1,
+            "albums_expected": 1, "albums_found": 0,
+        }
+    ]
+
+    with pytest.raises(RuntimeError, match="chunk-0000001"):
+        finalize_run(run_dir, tmp_path / "audit", "manual__1", results)
+
+    assert run_dir.exists()
 
 
 def test_finalize_run_keeps_staging_when_verification_fails(tmp_path):

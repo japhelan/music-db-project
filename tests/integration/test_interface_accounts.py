@@ -140,7 +140,7 @@ def test_documented_database_grants_support_app_operations(app_db, monkeypatch):
             "CREATE USER 'music_app_test'@'%%' IDENTIFIED BY 'test-only-password'"
         )
         for table in (
-            "Country", "Label", "Medium", "Genre", "Artist", "Album",
+            "Country", "Label", "Medium", "Genre", "Artist", "Album", "Release",
             "Album_Artist", "Genre_Album",
         ):
             conn.exec_driver_sql(f"GRANT SELECT ON music.`{table}` TO 'music_app_test'@'%%'")

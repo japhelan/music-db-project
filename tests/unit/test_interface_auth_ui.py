@@ -43,15 +43,16 @@ def test_album_search_and_selector_display_original_date_precision(monkeypatch):
     def fetch_all(sql, params=None):
         if "AS listen_count" in sql:
             return [{
-                "album_id": 1, "title": "Precision", "release_date": date(2018, 1, 1),
-                "release_date_precision": "year", "label": None, "artists": "Artist",
-                "countries": None, "genres": None, "average_rating": None,
-                "listen_count": 0,
+                "album_id": 1, "title": "Precision", "primary_type": "Album",
+                "first_release_date": date(2018, 1, 1),
+                "first_release_date_precision": "year", "release_count": 3,
+                "labels": None, "artists": "Artist", "countries": None, "genres": None,
+                "average_rating": None, "listen_count": 0,
             }]
         if "WITH matching_albums" in sql:
             return [{
-                "id": 1, "title": "Precision", "release_date": date(2018, 1, 1),
-                "release_date_precision": "year", "artist": "Artist",
+                "id": 1, "title": "Precision", "first_release_date": date(2018, 1, 1),
+                "first_release_date_precision": "year", "artist": "Artist",
             }]
         return []
 
@@ -62,7 +63,8 @@ def test_album_search_and_selector_display_original_date_precision(monkeypatch):
     app.session_state["user"] = {"id": 42, "name": "User"}
     app.run()
     assert not app.exception
-    assert app.dataframe[0].value["release_date"].tolist() == ["2018"]
+    assert app.dataframe[0].value["first_release_date"].tolist() == ["2018"]
+    assert app.dataframe[0].value["release_count"].tolist() == [3]
 
     next(field for field in app.text_input if field.label == "Album title or artist").set_value(
         "Precision"
