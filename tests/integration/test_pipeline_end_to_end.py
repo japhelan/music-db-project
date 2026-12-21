@@ -50,7 +50,7 @@ def test_apply_schema_is_rerunnable(mysql_engine):
 
 
 @pytest.mark.integration
-def test_password_migration_preserves_existing_users(mysql_engine):
+def test_migrations_preserve_existing_users_and_release_dates(mysql_engine, tmp_path):
     with mysql_engine.begin() as conn:
         conn.exec_driver_sql("CREATE DATABASE legacy_music")
     legacy_engine = create_engine(mysql_engine.url.set(database="legacy_music"))
@@ -63,15 +63,42 @@ def test_password_migration_preserves_existing_users(mysql_engine):
             conn.exec_driver_sql(
                 "INSERT INTO `User` (name, email) VALUES ('Legacy', 'legacy@example.com')"
             )
+            conn.exec_driver_sql(
+                "CREATE TABLE Album (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                "title VARCHAR(255) NOT NULL, label_id INT, release_date DATE, "
+                "musicbrainz_id CHAR(36) UNIQUE)"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO Album (title, release_date, musicbrainz_id) "
+                "VALUES ('Legacy', '2018-01-01', 'legacy-album')"
+            )
         apply_schema(legacy_engine, DATABASE_DIR)
         apply_schema(legacy_engine, DATABASE_DIR)
         with legacy_engine.connect() as conn:
             row = conn.exec_driver_sql(
                 "SELECT name, email, password_hash FROM `User`"
             ).mappings().one()
+            album = conn.exec_driver_sql(
+                "SELECT release_date, release_date_precision FROM Album"
+            ).mappings().one()
         assert dict(row) == {
             "name": "Legacy", "email": "legacy@example.com", "password_hash": None,
         }
+        assert album["release_date"] == date(2018, 1, 1)
+        assert album["release_date_precision"] is None
+
+        chunk = tmp_path / "legacy-album.jsonl"
+        chunk.write_text(
+            json.dumps({"id": "legacy-album", "title": "Legacy", "date": "2018"}),
+            encoding="utf-8",
+        )
+        load_chunk(legacy_engine, chunk)
+        with legacy_engine.connect() as conn:
+            album = conn.exec_driver_sql(
+                "SELECT release_date, release_date_precision FROM Album"
+            ).mappings().one()
+        assert album["release_date"] == date(2018, 1, 1)
+        assert album["release_date_precision"] == "year"
     finally:
         legacy_engine.dispose()
 

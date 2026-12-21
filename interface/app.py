@@ -6,6 +6,7 @@ import pymysql
 import streamlit as st
 
 from interface.db import execute_write, fetch_all
+from interface.formatting import format_release_date
 from interface.queries import (
     DELETE_LIBRARY_INSTANCE,
     ALBUM_LIBRARY_COUNT,
@@ -210,7 +211,8 @@ with st.sidebar:
     album_options = {
         row["id"]: (
             f"{row['artist']} — {row['title']} "
-            f"({row['release_date'] or 'date unknown'}, ID {row['id']})"
+            f"({format_release_date(row['release_date'], row['release_date_precision'])}, "
+            f"ID {row['id']})"
         )
         for row in album_search_results[:50]
     }
@@ -341,13 +343,24 @@ if page_view == "Album search":
 
     if rows:
         st.dataframe(
-            pd.DataFrame(rows),
+            pd.DataFrame(
+                [
+                    {
+                        **{key: value for key, value in row.items()
+                           if key != "release_date_precision"},
+                        "release_date": format_release_date(
+                            row["release_date"], row["release_date_precision"]
+                        ),
+                    }
+                    for row in rows
+                ]
+            ),
             use_container_width=True,
             hide_index=True,
             column_config={
                 "album_id": st.column_config.NumberColumn("Album ID", width="small"),
                 "title": st.column_config.TextColumn("Title", width="large"),
-                "release_date": st.column_config.DateColumn("Release date"),
+                "release_date": st.column_config.TextColumn("Release date"),
                 "label": st.column_config.TextColumn("Label"),
                 "artists": st.column_config.TextColumn("Artists"),
                 "countries": st.column_config.TextColumn("Artist countries"),

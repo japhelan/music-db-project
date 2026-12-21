@@ -44,6 +44,15 @@ One Airflow DAG, `music_pipeline`, builds the whole database:
 5. `generate_synthetic_data` - replaces the seeded synthetic users and their
    library, listening, and rating history (first-listen columns included).
 
+`Album.release_date` stores the earliest possible date for year-only or
+month-only source dates so existing date filters and ordering continue to work.
+`Album.release_date_precision` records whether the source specified a year,
+month, or day; use it whenever displaying or interpreting the date. Date-window
+filtering also compares the earliest possible date. For records loaded before
+this migration, precision is unknown and cannot be inferred from the stored
+date. Rerunning the pipeline restores precision for releases it reloads; the
+normal date and record limits still apply.
+
 ```bash
 cp .env.example .env
 python -m pip install -r requirements-dev.txt

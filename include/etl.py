@@ -1,6 +1,7 @@
 import logging
+import re
 import tarfile
-from datetime import datetime
+from datetime import date
 from typing import Any
 
 import pycountry
@@ -23,25 +24,22 @@ def as_list(value: Any) -> list:
     return []
 
 
-def normalize_release_date(value: Any) -> str | None:
+def parse_release_date(value: Any) -> tuple[str | None, str | None]:
     if value is None:
-        return None
+        return None, None
     value = str(value).strip()
-    if not value:
-        return None
-    if len(value) == 4 and value.isdigit():
-        return f"{value}-01-01"
-    if len(value) == 7:
-        try:
-            return datetime.strptime(value, "%Y-%m").strftime("%Y-%m-01")
-        except ValueError:
-            return None
-    if len(value) == 10:
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
-        except ValueError:
-            return None
-    return None
+    if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?", value):
+        return None, None
+    precision = {4: "year", 7: "month", 10: "day"}[len(value)]
+    padded = value + {"year": "-01-01", "month": "-01", "day": ""}[precision]
+    try:
+        return date.fromisoformat(padded).isoformat(), precision
+    except ValueError:
+        return None, None
+
+
+def normalize_release_date(value: Any) -> str | None:
+    return parse_release_date(value)[0]
 
 
 def required_text(value: Any, field: str, max_length: int) -> str:
@@ -209,10 +207,12 @@ def transform_records(
             if label_id is None:
                 label_id = label_mb_id
 
+        release_date, release_date_precision = parse_release_date(record.get("date"))
         albums.append(
             {
                 "title": title,
-                "release_date": normalize_release_date(record.get("date")),
+                "release_date": release_date,
+                "release_date_precision": release_date_precision,
                 "musicbrainz_id": album_id,
                 "label_musicbrainz_id": label_id,
             }
