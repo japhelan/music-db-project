@@ -7,11 +7,8 @@ def get_connection():
     return pymysql.connect(
         host=os.getenv("MYSQL_HOST", "mysql"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
-        user=os.getenv("MYSQL_USER", "root"),
-        password=os.getenv(
-            "MYSQL_ROOT_PASSWORD",
-            os.getenv("MYSQL_PASSWORD", "example"),
-        ),
+        user=os.environ["MYSQL_USER"],
+        password=os.environ["MYSQL_PASSWORD"],
         database=os.getenv("MYSQL_DATABASE", "music"),
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,

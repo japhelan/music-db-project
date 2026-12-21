@@ -1,4 +1,5 @@
 -r requirements.txt
+-r interface/requirements.txt
 # Provided by the Astro Runtime image; needed locally for DAG tests (airflow.sdk).
 apache-airflow>=3.0,<3.5
 pytest>=8.0

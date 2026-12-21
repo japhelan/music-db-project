@@ -426,11 +426,13 @@ def delete_synthetic_data(connection) -> None:
         connection.execute(
             text(
                 f"DELETE t FROM {table} t JOIN `User` u ON u.id = t.user_id "
-                "WHERE u.email LIKE :pattern"
+                "WHERE u.email LIKE :pattern AND u.password_hash IS NULL"
             ),
             like,
         )
-    connection.execute(text("DELETE FROM `User` WHERE email LIKE :pattern"), like)
+    connection.execute(
+        text("DELETE FROM `User` WHERE email LIKE :pattern AND password_hash IS NULL"), like
+    )
 
 
 def chunks(rows: list[Any], size: int = BATCH_SIZE) -> Iterator[list[Any]]:
@@ -474,7 +476,10 @@ def populate(
         email_to_id = {
             email: user_id
             for user_id, email in connection.execute(
-                text("SELECT id, email FROM `User` WHERE email LIKE :pattern"),
+                text(
+                    "SELECT id, email FROM `User` "
+                    "WHERE email LIKE :pattern AND password_hash IS NULL"
+                ),
                 {"pattern": f"%@{SYNTHETIC_EMAIL_DOMAIN}"},
             )
         }

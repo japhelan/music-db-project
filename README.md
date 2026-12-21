@@ -70,7 +70,8 @@ Generated users use `@synthetic.example` emails. Each run deletes and replaces
 only those users and their rating/library/listening rows, so real users are
 untouched.
 
-The synthetic stage can also be run on its own against any loaded database:
+The synthetic stage can also be run on its own against a loaded database after
+the schema migrations have been applied:
 
 ```bash
 MYSQL_HOST=127.0.0.1 MYSQL_PORT=3307 MYSQL_PASSWORD=example \
@@ -89,21 +90,61 @@ password if you changed `MYSQL_ROOT_PASSWORD` in `.env`.
 
 ### 3. Running the Streamlit Interface
 
+First, run the pipeline once to create or migrate the schema. Create a separate
+database account for the app. Connect as a MySQL administrator (for example,
+`docker exec -it music-mysql mysql -uroot -p`), replace the placeholder password
+with a unique secret, and run the following for the default `music` database:
+
+```sql
+CREATE USER 'music_app'@'%' IDENTIFIED BY 'REPLACE_WITH_A_UNIQUE_PASSWORD';
+GRANT SELECT ON music.Country TO 'music_app'@'%';
+GRANT SELECT ON music.Label TO 'music_app'@'%';
+GRANT SELECT ON music.Medium TO 'music_app'@'%';
+GRANT SELECT ON music.Genre TO 'music_app'@'%';
+GRANT SELECT ON music.Artist TO 'music_app'@'%';
+GRANT SELECT ON music.Album TO 'music_app'@'%';
+GRANT SELECT ON music.Album_Artist TO 'music_app'@'%';
+GRANT SELECT ON music.Genre_Album TO 'music_app'@'%';
+GRANT SELECT, INSERT, UPDATE ON music.`User` TO 'music_app'@'%';
+GRANT SELECT, INSERT, UPDATE ON music.Rating TO 'music_app'@'%';
+GRANT SELECT, INSERT, UPDATE ON music.Listening_Instance TO 'music_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON music.Library_Instance TO 'music_app'@'%';
+```
+
+Use the database name configured in `.env` if it differs from `music`. Store the
+account name and password as `MUSIC_APP_DB_USER` and `MUSIC_APP_DB_PASSWORD` in
+the untracked `.env`; avoid putting real passwords in shell history or committed
+files. Account provisioning is a one-time step, including for existing MySQL
+volumes. The pipeline continues using its separate Airflow connection.
+
 ```bash
-docker compose -f interface/docker-compose.yml up -d --build streamlit
+docker compose --env-file .env -f interface/docker-compose.yml up -d --build streamlit
 ```
 
 The Streamlit container connects to the MySQL container started by Astro
 (`music-mysql`, published on `MYSQL_PORT`, default 3307).
 
-Open `http://localhost:8501`. The app provides text search and filters for
-genre, country, label, release year, and average rating, plus forms to create
-users and record listening instances. Listening history shows first-listen
+Open `http://localhost:8501` and create an account with an email and password of
+at least 12 characters. Passwords are stored as Argon2 hashes. Existing and
+synthetic users have no password and cannot sign in or be claimed by registering
+their email; create a new account with a different email. The `synthetic.example`
+domain is reserved because the pipeline replaces users in that domain. Listening and library
+entries are limited to the signed-in user, while album-level counts and average
+ratings are shared. Signing out clears the app session.
+
+The app provides text search and filters for genre, country, label, release year,
+and average rating, plus forms to record listening instances. Listening history shows first-listen
 flags/dates and per-user listen counts; album search shows total listens.
 Search must be submitted, and the interface loads only the selected view.
 To choose an album for listening or library forms, search by title or artist;
 an optional artist filter and paging help narrow or browse the matches. Release
 dates and album IDs distinguish similarly named releases.
+
+The app binds to localhost by default. **Do not expose it publicly as-is:**
+deployments still need HTTPS, login and registration rate limiting, secure account
+recovery, and appropriate network restrictions on MySQL. The shared app database
+account can access all users' rows; user isolation is enforced by the application,
+not per-user MySQL accounts. There is no password reset or account recovery flow.
 
 ### 4. Tests
 
