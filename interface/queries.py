@@ -184,7 +184,6 @@ OPTION_QUERIES = {
         ORDER BY c.name
     """,
     "labels": "SELECT id, name FROM Label ORDER BY name",
-    "users": "SELECT id, name FROM `User` ORDER BY name",
     "mediums": "SELECT id, name FROM Medium ORDER BY name",
 }
 
@@ -223,7 +222,7 @@ LISTENING_HISTORY = """
     JOIN Album al ON al.id = li.album_id
     LEFT JOIN Medium m ON m.id = li.medium_id
     LEFT JOIN Rating r ON r.user_id = li.user_id AND r.album_id = li.album_id
-    WHERE (%s IS NULL OR li.user_id = %s)
+    WHERE li.user_id = %s
     ORDER BY li.listened_at DESC
     LIMIT %s
 """
@@ -255,11 +254,6 @@ ALBUM_LISTENING_COUNT = """
     SELECT COUNT(*) AS listening_count
     FROM Listening_Instance
     WHERE album_id = %s
-"""
-
-CREATE_USER = """
-    INSERT INTO `User` (name, email)
-    VALUES (%s, %s)
 """
 
 # Library_Instance is unique per (user, album); re-adding updates the favorite flag.
@@ -298,12 +292,12 @@ LIBRARY_HISTORY = """
     JOIN `User` u ON u.id = lib.user_id
     JOIN Album al ON al.id = lib.album_id
     LEFT JOIN Rating r ON r.user_id = lib.user_id AND r.album_id = lib.album_id
-    WHERE (%s IS NULL OR lib.user_id = %s)
+    WHERE lib.user_id = %s
     ORDER BY lib.date_added DESC, lib.id DESC
     LIMIT %s
 """
 
 DELETE_LIBRARY_INSTANCE = """
     DELETE FROM Library_Instance
-    WHERE id = %s
+    WHERE id = %s AND user_id = %s
 """

@@ -1,26 +1,25 @@
 from datetime import datetime
-import re
+import logging
 
 import pandas as pd
+import pymysql
 import streamlit as st
 
-from db import execute_insert, execute_write, fetch_all
-from queries import (
+from interface.db import execute_write, fetch_all
+from interface.queries import (
     DELETE_LIBRARY_INSTANCE,
     ALBUM_LIBRARY_COUNT,
     ALBUM_LISTENING_COUNT,
-    CREATE_USER,
-    INSERT_LISTENING_INSTANCE,
     LIBRARY_HISTORY,
     LISTENING_HISTORY,
-    EXISTING_FIRST_LISTEN,
-    MOVE_FIRST_LISTEN,
     OPTION_QUERIES,
     UPSERT_LIBRARY_INSTANCE,
-    UPSERT_RATING,
     build_album_lookup_query,
     build_search_query,
 )
+from interface.services import authenticate, record_listening, register_user
+
+LOGGER = logging.getLogger(__name__)
 
 st.set_page_config(
     page_title="Music Database", page_icon=":musical_note:", layout="wide"
@@ -56,21 +55,59 @@ st.caption("Search and filter albums from the MySQL music database.")
 
 try:
     database_connection_check()
-except Exception as exc:
+except Exception:
+    LOGGER.exception("Database connection check failed")
     st.error("Unable to connect to MySQL. Check the database service and credentials.")
-    st.code(str(exc))
     st.stop()
+
+if "user" not in st.session_state:
+    sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
+    with sign_in_tab:
+        with st.form("sign_in_form", clear_on_submit=True):
+            email = st.text_input("Email", max_chars=100)
+            password = st.text_input("Password", type="password", max_chars=1024)
+            sign_in = st.form_submit_button("Sign in")
+        if sign_in:
+            user = authenticate(email, password)
+            if user:
+                st.session_state.user = user
+                st.rerun()
+            else:
+                st.error("Invalid email or password.")
+    with register_tab:
+        with st.form("create_user_form", clear_on_submit=True):
+            user_full_name = st.text_input("Name", max_chars=50)
+            user_email = st.text_input("Email", max_chars=100, key="register_email")
+            user_password = st.text_input(
+                "Password (at least 12 characters)", type="password", max_chars=1024,
+                key="register_password",
+            )
+            create_account = st.form_submit_button("Create account")
+        if create_account:
+            try:
+                register_user(user_full_name, user_email, user_password)
+                st.success("Account created. You can now sign in.")
+            except ValueError as exc:
+                st.error(str(exc))
+            except pymysql.err.IntegrityError:
+                st.error("Could not create account. Use a different email address.")
+    st.stop()
+
+current_user = st.session_state.user
+with st.sidebar:
+    st.write(f"Signed in as {current_user['name']} (ID {current_user['id']})")
+    if st.button("Sign out"):
+        st.session_state.clear()
+        st.rerun()
 
 genre_rows = get_options(OPTION_QUERIES["genres"])
 country_rows = get_options(OPTION_QUERIES["countries"])
 label_rows = get_options(OPTION_QUERIES["labels"])
-user_rows = get_options(OPTION_QUERIES["users"])
 medium_rows = get_options(OPTION_QUERIES["mediums"])
 
 genre_names = {row["genre_name"]: row["id"] for row in genre_rows}
 country_names = {row["name"]: row["id"] for row in country_rows}
 label_names = {row["name"]: row["id"] for row in label_rows}
-user_names = {row["name"]: row["id"] for row in user_rows}
 medium_names = {"No medium": None, **{row["name"]: row["id"] for row in medium_rows}}
 
 with st.sidebar:
@@ -191,48 +228,12 @@ with st.sidebar:
         st.caption("Search by title or artist to choose an album.")
 
     st.divider()
-    st.subheader("Create account")
-
-    with st.form("create_user_form", clear_on_submit=True):
-        user_full_name = st.text_input("Name", max_chars=50)
-        user_email = st.text_input("Email", max_chars=100)
-        create_account = st.form_submit_button(
-            "Create user",
-            use_container_width=True,
-        )
-
-    if create_account:
-        user_full_name = user_full_name.strip()
-        user_email = user_email.strip()
-
-        if not user_full_name:
-            st.error("Name is required.")
-        elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", user_email):
-            st.error("Enter a valid email address.")
-        else:
-            try:
-                execute_write(CREATE_USER, (user_full_name, user_email))
-                get_options.clear()
-                st.success(f"Created account for {user_full_name}.")
-                st.rerun()
-            except Exception as exc:
-                error_text = str(exc).lower()
-                if "duplicate" in error_text or "unique" in error_text:
-                    st.error("An account with that email already exists.")
-                else:
-                    st.error("Could not create the account.")
-                    st.code(str(exc))
-
-    st.divider()
     st.subheader("Record listening")
 
-    if not user_names:
-        st.warning("Add at least one user before recording listens.")
-    elif selected_album_id is None:
+    if selected_album_id is None:
         st.warning("Find and select an album before recording listens.")
     else:
         with st.form("listening_form", clear_on_submit=True):
-            user_name = st.selectbox("User", options=sorted(user_names))
             medium_name = st.selectbox("Medium", options=sorted(medium_names))
             listened_date = st.date_input("Listening date")
             rating = st.selectbox(
@@ -248,37 +249,13 @@ with st.sidebar:
 
         if submitted:
             listened_at = datetime.combine(listened_date, datetime.min.time())
-            user_id = user_names[user_name]
+            user_id = current_user["id"]
             album_id = selected_album_id
             album_label = album_options[album_id]
-            if first_listen:
-                first_listened_at = listened_at
-            else:
-                existing = fetch_all(EXISTING_FIRST_LISTEN, (user_id, album_id))
-                first_listened_at = (
-                    existing[0]["first_listened_at"] if existing else None
-                )
-            new_id = execute_insert(
-                INSERT_LISTENING_INSTANCE,
-                (
-                    user_id,
-                    album_id,
-                    listened_at,
-                    medium_names[medium_name],
-                    first_listen,
-                    first_listened_at,
-                ),
+            record_listening(
+                user_id, album_id, listened_at, medium_names[medium_name],
+                first_listen, rating,
             )
-            if first_listen:
-                execute_write(
-                    MOVE_FIRST_LISTEN,
-                    (listened_at, user_id, album_id, new_id),
-                )
-            if rating is not None:
-                execute_write(
-                    UPSERT_RATING,
-                    (rating, user_id, album_id, listened_at.date()),
-                )
             count = fetch_all(
                 ALBUM_LISTENING_COUNT,
                 (album_id,),
@@ -287,16 +264,15 @@ with st.sidebar:
             ]["listening_count"]
             get_search_results.clear()
             st.success(
-                f"Recorded {album_label} for {user_name}. "
+                f"Recorded {album_label} for {current_user['name']}. "
                 f"This album now has {count} listening instance(s)."
             )
 
     st.divider()
     st.subheader("Add to library")
 
-    if user_names and selected_album_id is not None:
+    if selected_album_id is not None:
         with st.form("library_form", clear_on_submit=True):
-            library_user = st.selectbox("User", options=sorted(user_names))
             date_added = st.date_input("Date added")
             is_favorite = st.checkbox("Favorite")
             library_submitted = st.form_submit_button(
@@ -309,7 +285,7 @@ with st.sidebar:
             execute_write(
                 UPSERT_LIBRARY_INSTANCE,
                 (
-                    user_names[library_user],
+                    current_user["id"],
                     selected_album_id,
                     date_added,
                     is_favorite,
@@ -320,11 +296,11 @@ with st.sidebar:
                 (selected_album_id,),
             )[0]["library_count"]
             st.success(
-                f"{album_label} is in {library_user}'s library. "
+                f"{album_label} is in your library. "
                 f"It is now in {library_count} librar{'y' if library_count == 1 else 'ies'}."
             )
     else:
-        st.warning("Add at least one user and find an album before using libraries.")
+        st.warning("Find an album before using your library.")
 
 page_size = 25
 if "page" not in st.session_state:
@@ -390,14 +366,9 @@ if page_view == "Album search":
         st.info("No albums match the selected filters.")
 
 elif page_view == "Listening history":
-    history_user = st.selectbox(
-        "Filter by user",
-        options=["All users", *sorted(user_names)],
-    )
-    history_user_id = user_names.get(history_user)
     history_rows = fetch_all(
         LISTENING_HISTORY,
-        (history_user_id, history_user_id, 100),
+        (current_user["id"], 100),
     )
     if history_rows:
         history = pd.DataFrame(history_rows)
@@ -444,22 +415,12 @@ elif page_view == "Listening history":
             },
         )
     else:
-        st.info(
-            "No listening instances have been recorded."
-            if history_user_id is None
-            else f"No listening instances recorded for {history_user}."
-        )
+        st.info("No listening instances recorded for your account.")
 
 else:
-    library_filter = st.selectbox(
-        "Filter by user",
-        options=["All users", *sorted(user_names)],
-        key="library_filter",
-    )
-    library_user_id = user_names.get(library_filter)
     library_rows = fetch_all(
         LIBRARY_HISTORY,
-        (library_user_id, library_user_id, 100),
+        (current_user["id"], 100),
     )
     if library_rows:
         library = pd.DataFrame(library_rows)
@@ -504,11 +465,10 @@ else:
             )
             remove_submitted = st.form_submit_button("Remove album")
         if remove_submitted:
-            execute_write(DELETE_LIBRARY_INSTANCE, (removal_options[removal_label],))
+            execute_write(
+                DELETE_LIBRARY_INSTANCE,
+                (removal_options[removal_label], current_user["id"]),
+            )
             st.rerun()
     else:
-        st.info(
-            "No albums have been added to a library."
-            if library_user_id is None
-            else f"No albums in {library_filter}'s library."
-        )
+        st.info("No albums in your library.")

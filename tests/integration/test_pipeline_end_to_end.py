@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from include.database_setup import apply_schema
 from include.streaming_etl import load_chunk, stage_chunks
@@ -47,6 +47,33 @@ def test_apply_schema_is_rerunnable(mysql_engine):
             ).scalar_one()
             == 1
         )
+
+
+@pytest.mark.integration
+def test_password_migration_preserves_existing_users(mysql_engine):
+    with mysql_engine.begin() as conn:
+        conn.exec_driver_sql("CREATE DATABASE legacy_music")
+    legacy_engine = create_engine(mysql_engine.url.set(database="legacy_music"))
+    try:
+        with legacy_engine.begin() as conn:
+            conn.exec_driver_sql(
+                "CREATE TABLE `User` (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                "name VARCHAR(50) NOT NULL, email VARCHAR(100) NOT NULL UNIQUE)"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO `User` (name, email) VALUES ('Legacy', 'legacy@example.com')"
+            )
+        apply_schema(legacy_engine, DATABASE_DIR)
+        apply_schema(legacy_engine, DATABASE_DIR)
+        with legacy_engine.connect() as conn:
+            row = conn.exec_driver_sql(
+                "SELECT name, email, password_hash FROM `User`"
+            ).mappings().one()
+        assert dict(row) == {
+            "name": "Legacy", "email": "legacy@example.com", "password_hash": None,
+        }
+    finally:
+        legacy_engine.dispose()
 
 
 @pytest.mark.integration

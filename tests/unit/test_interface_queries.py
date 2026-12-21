@@ -3,7 +3,6 @@ from interface.queries import (
     LIBRARY_HISTORY,
     UPSERT_LIBRARY_INSTANCE,
     ALBUM_LISTENING_COUNT,
-    CREATE_USER,
     INSERT_LISTENING_INSTANCE,
     LISTENING_HISTORY,
     OPTION_QUERIES,
@@ -82,13 +81,7 @@ def test_listening_queries_are_parameterized():
     assert "VALUES (%s, %s, %s, %s, %s, %s)" in INSERT_LISTENING_INSTANCE
     assert "WHERE album_id = %s" in ALBUM_LISTENING_COUNT
     assert "LIMIT %s" in LISTENING_HISTORY
-    assert "`User`" in OPTION_QUERIES["users"]
     assert "FROM Medium" in OPTION_QUERIES["mediums"]
-
-
-def test_create_user_query_is_parameterized():
-    assert "INSERT INTO `User`" in CREATE_USER
-    assert "VALUES (%s, %s)" in CREATE_USER
 
 
 def test_country_lookup_only_includes_countries_with_artists():
@@ -125,8 +118,8 @@ def test_library_queries_use_parameters():
     assert "ON DUPLICATE KEY UPDATE" in UPSERT_LIBRARY_INSTANCE
     assert UPSERT_LIBRARY_INSTANCE.count("%s") == 4
     assert "FROM Library_Instance" in LIBRARY_HISTORY
-    assert LIBRARY_HISTORY.count("%s") == 3
+    assert LIBRARY_HISTORY.count("%s") == 2
 
 
 def test_delete_library_instance_targets_single_row():
-    assert "WHERE id = %s" in DELETE_LIBRARY_INSTANCE
+    assert "WHERE id = %s AND user_id = %s" in DELETE_LIBRARY_INSTANCE
