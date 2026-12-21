@@ -1,57 +1,62 @@
 -- Example queries for using the database
--- release_date is the earliest possible date, and release_date_precision
--- indicates which parts were present in the source.
+-- An Album is a release group: one row per album, however many times it was
+-- released. first_release_date is its earliest known release date, and
+-- first_release_date_precision shows which parts of that date the source gave.
+-- Release holds each specific issue with its own label, country and date.
 
--- Find all releases by The Beatles
+-- Find all albums by The Beatles
 SELECT *
 FROM Album AS al
 LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
 WHERE ar.name = 'The Beatles';
 
--- Find 10 Most Recent Dream Pop Releases
-SELECT al.title, al.release_date, al.release_date_precision, ar.name AS artist_name
+-- Find 10 Most Recent Dream Pop Albums
+SELECT al.title, al.first_release_date, al.first_release_date_precision,
+       ar.name AS artist_name
 FROM Album AS al
 LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
 LEFT JOIN Genre_Album AS ag ON ag.album_id = al.id
 LEFT JOIN Genre AS g ON g.id = ag.genre_id
 WHERE g.genre_name = 'dream pop'
-ORDER BY al.release_date DESC
+ORDER BY al.first_release_date DESC
 LIMIT 10;
 
 
--- Find albums released from labels that released elliot smith albums
-WITH elliott_smith_albums AS (
-    SELECT al.id AS album_id, al.title, al.release_date, al.label_id, ar.id AS artist_id
+-- Find albums released on labels that released elliot smith albums
+WITH elliott_smith_labels AS (
+    SELECT DISTINCT rel.label_id
     FROM Album AS al
-    LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
-    LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
-    WHERE ar.name = 'Elliott Smith'
+    JOIN Album_Artist AS aa ON aa.album_id = al.id
+    JOIN Artist AS ar ON ar.id = aa.artist_id
+    JOIN `Release` AS rel ON rel.album_id = al.id
+    WHERE ar.name = 'Elliott Smith' AND rel.label_id IS NOT NULL
 )
-SELECT Album.id AS album_id, ar.name AS artist_name, Album.title, Album.release_date,
-       Album.release_date_precision, Album.label_id
-FROM Album
-LEFT JOIN Album_Artist AS aa ON aa.album_id = Album.id
+SELECT DISTINCT al.id AS album_id, ar.name AS artist_name, al.title,
+       al.first_release_date, al.first_release_date_precision, rel.label_id
+FROM `Release` AS rel
+JOIN Album AS al ON al.id = rel.album_id
+LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
-WHERE label_id IN (
+WHERE rel.label_id IN (
     SELECT label_id
-    FROM elliott_smith_albums
+    FROM elliott_smith_labels
 );
 
--- Find label  with most releases
+-- Find label with most releases
 
-SELECT al.label_id, l.name, COUNT(*) AS release_count
-FROM Album AS al
-JOIN Label AS l ON l.id = al.label_id
+SELECT rel.label_id, l.name, COUNT(*) AS release_count
+FROM `Release` AS rel
+JOIN Label AS l ON l.id = rel.label_id
 WHERE l.name <> '[no label]'
-GROUP BY al.label_id, l.name
+GROUP BY rel.label_id, l.name
 ORDER BY release_count DESC
 LIMIT 1;
 
 -- Find artists who have released an ambient techno album (and how many)
 WITH ambient_techno_albums AS (
-    SELECT al.id AS album_id, al.title, al.release_date, al.label_id, ar.id AS artist_id
+    SELECT al.id AS album_id, al.title, al.first_release_date, ar.id AS artist_id
     FROM Album AS al
     LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
     LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
@@ -65,16 +70,16 @@ JOIN Album_Artist AS aa ON aa.artist_id = ar.id
 JOIN ambient_techno_albums AS ata ON ata.album_id = aa.album_id
 GROUP BY ar.name;
 
--- get release count from 1980-1990
+-- get album count by first release year from 1980-1990
 
 WITH release_counts AS (
     SELECT 
-        EXTRACT(YEAR FROM al.release_date) AS release_year,
+        EXTRACT(YEAR FROM al.first_release_date) AS release_year,
         COUNT(*) OVER (
-            PARTITION BY EXTRACT(YEAR FROM al.release_date)
+            PARTITION BY EXTRACT(YEAR FROM al.first_release_date)
         ) AS release_count_by_year
     FROM Album AS al
-    WHERE EXTRACT(YEAR FROM al.release_date) BETWEEN 1980 AND 1990
+    WHERE EXTRACT(YEAR FROM al.first_release_date) BETWEEN 1980 AND 1990
 )
 SELECT *
 FROM release_counts
@@ -92,38 +97,40 @@ LIMIT 5;
 
 -- Find Albums with highest rating
 WITH multi_listen_albums AS (
-    SELECT Album.id AS album_id, Album.title, Album.release_date, Album.release_date_precision
+    SELECT Album.id AS album_id, Album.title, Album.first_release_date,
+           Album.first_release_date_precision
     FROM Album
     LEFT JOIN Listening_Instance AS li ON li.album_id = Album.id
     GROUP BY Album.id
     HAVING COUNT(li.user_id) > 1
 )
-SELECT mla.album_id, mla.title, mla.release_date, mla.release_date_precision,
+SELECT mla.album_id, mla.title, mla.first_release_date, mla.first_release_date_precision,
        ar.name AS artist_name, AVG(r.score) AS average_rating, COUNT(li.user_id) AS listen_count
 FROM multi_listen_albums AS mla
 LEFT JOIN Album_Artist AS aa ON aa.album_id = mla.album_id
 LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
 LEFT JOIN Rating AS r ON r.album_id = mla.album_id
 LEFT JOIN Listening_Instance AS li ON li.album_id = mla.album_id
-GROUP BY mla.album_id, mla.title, mla.release_date, mla.release_date_precision, ar.name
+GROUP BY mla.album_id, mla.title, mla.first_release_date, mla.first_release_date_precision, ar.name
 ORDER BY AVG(r.score) DESC, COUNT(li.user_id) DESC
 LIMIT 5;
 
 -- Find the most listened to album (in the database) from the UK
 
 WITH uk_albums AS (
-    SELECT al.id AS album_id, al.title, al.release_date, al.release_date_precision,
+    SELECT al.id AS album_id, al.title, al.first_release_date, al.first_release_date_precision,
            ar.name AS artist_name
     FROM Album AS al
     LEFT JOIN Album_Artist AS aa ON aa.album_id = al.id
     LEFT JOIN Artist AS ar ON ar.id = aa.artist_id
     WHERE ar.country_id = 'GB'
 )
-SELECT ua.album_id, ua.title, ua.release_date, ua.release_date_precision,
+SELECT ua.album_id, ua.title, ua.first_release_date, ua.first_release_date_precision,
        ua.artist_name, COUNT(li.user_id) AS listen_count
 FROM Listening_Instance as li
 LEFT JOIN uk_albums AS ua ON ua.album_id = li.album_id
 WHERE ua.album_id IS NOT NULL
-GROUP BY ua.album_id, ua.title, ua.release_date, ua.release_date_precision, ua.artist_name
+GROUP BY ua.album_id, ua.title, ua.first_release_date, ua.first_release_date_precision,
+         ua.artist_name
 ORDER BY COUNT(li.user_id) DESC
 LIMIT 5;

@@ -211,7 +211,7 @@ with st.sidebar:
     album_options = {
         row["id"]: (
             f"{row['artist']} — {row['title']} "
-            f"({format_release_date(row['release_date'], row['release_date_precision'])}, "
+            f"({format_release_date(row['first_release_date'], row['first_release_date_precision'])}, "
             f"ID {row['id']})"
         )
         for row in album_search_results[:50]
@@ -347,9 +347,10 @@ if page_view == "Album search":
                 [
                     {
                         **{key: value for key, value in row.items()
-                           if key != "release_date_precision"},
-                        "release_date": format_release_date(
-                            row["release_date"], row["release_date_precision"]
+                           if key != "first_release_date_precision"},
+                        "first_release_date": format_release_date(
+                            row["first_release_date"],
+                            row["first_release_date_precision"],
                         ),
                     }
                     for row in rows
@@ -360,8 +361,12 @@ if page_view == "Album search":
             column_config={
                 "album_id": st.column_config.NumberColumn("Album ID", width="small"),
                 "title": st.column_config.TextColumn("Title", width="large"),
-                "release_date": st.column_config.TextColumn("Release date"),
-                "label": st.column_config.TextColumn("Label"),
+                "primary_type": st.column_config.TextColumn("Type", width="small"),
+                "first_release_date": st.column_config.TextColumn("First released"),
+                "release_count": st.column_config.NumberColumn(
+                    "Releases", width="small"
+                ),
+                "labels": st.column_config.TextColumn("Labels"),
                 "artists": st.column_config.TextColumn("Artists"),
                 "countries": st.column_config.TextColumn("Artist countries"),
                 "genres": st.column_config.TextColumn("Genres"),

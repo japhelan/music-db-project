@@ -14,9 +14,20 @@ def build_search_query(
         SELECT
             al.id AS album_id,
             al.title,
-            al.release_date,
-            al.release_date_precision,
-            l.name AS label,
+            al.primary_type,
+            al.first_release_date,
+            al.first_release_date_precision,
+            (
+                SELECT COUNT(*)
+                FROM `Release` rel
+                WHERE rel.album_id = al.id
+            ) AS release_count,
+            (
+                SELECT GROUP_CONCAT(DISTINCT l.name ORDER BY l.name SEPARATOR ', ')
+                FROM `Release` rel
+                JOIN Label l ON l.id = rel.label_id
+                WHERE rel.album_id = al.id
+            ) AS labels,
             (
                 SELECT GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', ')
                 FROM Album_Artist aa
@@ -48,7 +59,6 @@ def build_search_query(
                 WHERE li.album_id = al.id
             ) AS listen_count
         FROM Album al
-        LEFT JOIN Label l ON l.id = al.label_id
         WHERE 1 = 1
     """
     params = []
@@ -95,15 +105,21 @@ def build_search_query(
 
     if label_ids:
         placeholders = ", ".join(["%s"] * len(label_ids))
-        sql += f" AND al.label_id IN ({placeholders})"
+        sql += f"""
+            AND EXISTS (
+                SELECT 1 FROM `Release` rel
+                WHERE rel.album_id = al.id
+                  AND rel.label_id IN ({placeholders})
+            )
+        """
         params.extend(label_ids)
 
     if year_start is not None:
-        sql += " AND al.release_date >= %s"
+        sql += " AND al.first_release_date >= %s"
         params.append(f"{year_start}-01-01")
 
     if year_end is not None:
-        sql += " AND al.release_date <= %s"
+        sql += " AND al.first_release_date <= %s"
         params.append(f"{year_end}-12-31")
 
     if min_rating is not None:
@@ -117,7 +133,7 @@ def build_search_query(
         params.append(min_rating)
 
     sql += """
-        ORDER BY al.release_date DESC, al.title ASC
+        ORDER BY al.first_release_date DESC, al.title ASC
         LIMIT %s OFFSET %s
     """
     params.extend((limit, offset))
@@ -139,8 +155,8 @@ def build_album_lookup_query(search_text, limit=50, offset=0, artist_text=""):
         SELECT
             al.id,
             al.title,
-            al.release_date,
-            al.release_date_precision,
+            al.first_release_date,
+            al.first_release_date_precision,
             COALESCE(
                 GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', '),
                 'Unknown artist'
@@ -163,7 +179,7 @@ def build_album_lookup_query(search_text, limit=50, offset=0, artist_text=""):
         """
         params.append(f"%{artist_text.strip()}%")
     sql += """
-        GROUP BY al.id, al.title, al.release_date, al.release_date_precision
+        GROUP BY al.id, al.title, al.first_release_date, al.first_release_date_precision
         ORDER BY artist, al.title, al.id
         LIMIT %s OFFSET %s
     """

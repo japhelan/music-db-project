@@ -20,7 +20,12 @@ def archive_bytes(releases):
 
 
 def release(index, date):
-    return {"id": f"album-{index}", "title": f"T{index}", "date": date}
+    return {
+        "id": f"album-{index}",
+        "title": f"T{index}",
+        "date": date,
+        "release-group": {"id": f"group-{index}", "title": f"T{index}"},
+    }
 
 
 RELEASES = [

@@ -12,7 +12,7 @@ def test_populate_loads_consistent_rows_and_is_rerunnable(mysql_engine):
         connection.execute(text("INSERT IGNORE INTO Genre (id, genre_name) VALUES (1, 'rock')"))
         for i in range(1, 31):
             connection.execute(
-                text("INSERT IGNORE INTO Album (id, title, release_date) VALUES (:i, :t, '2018-06-01')"),
+                text("INSERT IGNORE INTO Album (id, title, first_release_date) VALUES (:i, :t, '2018-06-01')"),
                 {"i": 1000 + i, "t": f"Synthetic Album {i}"},
             )
             connection.execute(

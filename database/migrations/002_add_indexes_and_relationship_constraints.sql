@@ -1,5 +1,16 @@
 SET @table_schema = DATABASE();
 
+-- The Album indexes below only apply to the release-grain Album table, which
+-- migration 008 renames to Release. Treat them as present once Album has moved
+-- to release groups, where migration 008 creates its own indexes.
+SET @album_is_release_grain = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = @table_schema
+      AND TABLE_NAME = 'Album'
+      AND COLUMN_NAME = 'release_date'
+);
+
 -- creates index on release_date 
 SET @idx_exists = (
     SELECT COUNT(*)
@@ -7,7 +18,7 @@ SET @idx_exists = (
     WHERE TABLE_SCHEMA = @table_schema
       AND TABLE_NAME = 'Album'
       AND INDEX_NAME = 'idx_album_release_date'
-);
+) + (@album_is_release_grain = 0);
 SET @statement = IF(
     @idx_exists = 0,
     'ALTER TABLE Album ADD INDEX idx_album_release_date (release_date)',
@@ -75,7 +86,7 @@ SET @idx_exists = (
     WHERE TABLE_SCHEMA = @table_schema
       AND TABLE_NAME = 'Album'
       AND INDEX_NAME = 'idx_album_release_title'
-);
+) + (@album_is_release_grain = 0);
 SET @statement = IF(
     @idx_exists = 0,
     'CREATE INDEX idx_album_release_title ON Album (release_date DESC, title ASC)',

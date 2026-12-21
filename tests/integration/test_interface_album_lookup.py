@@ -11,7 +11,7 @@ def test_album_lookup_filters_and_pages_duplicate_releases(mysql_engine):
             "(1, 'The Beatles'), (2, 'Guest'), (3, 'Other Artist')"
         )
         conn.exec_driver_sql(
-            "INSERT INTO Album (id, title, release_date) VALUES (%s, %s, %s)",
+            "INSERT INTO Album (id, title, first_release_date) VALUES (%s, %s, %s)",
             [(album_id, "Revolver", "1966-08-05") for album_id in range(1, 57)],
         )
         conn.exec_driver_sql(

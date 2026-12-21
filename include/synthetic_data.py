@@ -415,7 +415,7 @@ def load_album_info(connection) -> list[AlbumInfo]:
     return [
         AlbumInfo(album_id, release_date, tuple(genres.get(album_id, ())))
         for album_id, release_date in connection.execute(
-            text("SELECT id, release_date FROM Album")
+            text("SELECT id, first_release_date FROM Album")
         )
     ]
 
