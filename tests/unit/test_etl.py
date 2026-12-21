@@ -57,6 +57,7 @@ def records():
         ("2018-05-20", "2018-05-20"),
         ("2018-13", None),
         ("2018-02-30", None),
+        ("0000", None),
         ("", None),
         (None, None),
     ],
@@ -248,11 +249,24 @@ def test_transform_keeps_first_known_artist_country():
 
 
 def test_transform_normalizes_partial_release_dates(records):
+    records.append({"id": "album-4", "title": "D", "date": "2018-05"})
     albums = transform_records(records)["album_list"]
 
     assert albums[0]["release_date"] == "2018-01-01"
     assert albums[1]["release_date"] == "2018-01-01"
     assert albums[2]["release_date"] is None
+    assert albums[3]["release_date"] == "2018-05-01"
+    assert [album["release_date_precision"] for album in albums] == [
+        "day", "year", None, "month",
+    ]
+
+
+def test_invalid_release_date_does_not_get_a_precision():
+    album = transform_records([{"id": "invalid", "title": "Invalid", "date": "2018-13"}])[
+        "album_list"
+    ][0]
+    assert album["release_date"] is None
+    assert album["release_date_precision"] is None
 
 
 @pytest.mark.parametrize(

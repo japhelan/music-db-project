@@ -291,17 +291,21 @@ def load_chunk(engine, chunk_path: Path) -> dict[str, Any]:
         if albums:
             conn.execute(
                 text("""
-                    INSERT INTO Album (title, release_date, musicbrainz_id, label_id)
-                    VALUES (:title, :release_date, :musicbrainz_id, :label_id)
+                    INSERT INTO Album
+                        (title, release_date, release_date_precision, musicbrainz_id, label_id)
+                    VALUES
+                        (:title, :release_date, :release_date_precision, :musicbrainz_id, :label_id)
                     ON DUPLICATE KEY UPDATE
                         title = VALUES(title),
                         release_date = VALUES(release_date),
+                        release_date_precision = VALUES(release_date_precision),
                         label_id = VALUES(label_id)
                 """),
                 [
                     {
                         "title": album["title"],
                         "release_date": album["release_date"],
+                        "release_date_precision": album["release_date_precision"],
                         "musicbrainz_id": album["musicbrainz_id"],
                         "label_id": label_ids.get(album["label_musicbrainz_id"]),
                     }

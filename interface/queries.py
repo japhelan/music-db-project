@@ -15,6 +15,7 @@ def build_search_query(
             al.id AS album_id,
             al.title,
             al.release_date,
+            al.release_date_precision,
             l.name AS label,
             (
                 SELECT GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', ')
@@ -139,6 +140,7 @@ def build_album_lookup_query(search_text, limit=50, offset=0, artist_text=""):
             al.id,
             al.title,
             al.release_date,
+            al.release_date_precision,
             COALESCE(
                 GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', '),
                 'Unknown artist'
@@ -161,7 +163,7 @@ def build_album_lookup_query(search_text, limit=50, offset=0, artist_text=""):
         """
         params.append(f"%{artist_text.strip()}%")
     sql += """
-        GROUP BY al.id, al.title, al.release_date
+        GROUP BY al.id, al.title, al.release_date, al.release_date_precision
         ORDER BY artist, al.title, al.id
         LIMIT %s OFFSET %s
     """

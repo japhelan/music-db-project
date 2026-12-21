@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS Album (
     title VARCHAR(255) NOT NULL,
     label_id INT,
     release_date DATE,
+    release_date_precision ENUM('year', 'month', 'day'),
     musicbrainz_id CHAR(36) UNIQUE,
     PRIMARY KEY (id),
     FOREIGN KEY (label_id) REFERENCES Label(id)
