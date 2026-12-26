@@ -42,7 +42,7 @@ AUDIT_DIR = Path(
 )
 CHUNK_SIZE = int(os.getenv("MUSIC_RELEASES_CHUNK_SIZE", "5000"))
 # 0 keeps every release that matches the date range.
-MAX_RECORDS = int(os.getenv("MUSIC_RELEASES_MAX_RECORDS", "1000000"))
+MAX_RECORDS = int(os.getenv("MUSIC_RELEASES_MAX_RECORDS", "20000"))
 # Set both to empty strings to keep releases from every year.
 DATE_START = os.getenv("MUSIC_RELEASES_DATE_START", "")
 DATE_END = os.getenv("MUSIC_RELEASES_DATE_END", "")
