@@ -140,53 +140,6 @@ def build_search_query(
     return sql, params
 
 
-def build_album_lookup_query(search_text, limit=50, offset=0, artist_text=""):
-    sql = """
-        WITH matching_albums AS (
-            SELECT id AS album_id
-            FROM Album
-            WHERE title LIKE %s
-            UNION
-            SELECT aa.album_id
-            FROM Artist ar
-            JOIN Album_Artist aa ON aa.artist_id = ar.id
-            WHERE ar.name LIKE %s
-        )
-        SELECT
-            al.id,
-            al.title,
-            al.first_release_date,
-            al.first_release_date_precision,
-            COALESCE(
-                GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', '),
-                'Unknown artist'
-            ) AS artist
-        FROM matching_albums ma
-        JOIN Album al ON al.id = ma.album_id
-        LEFT JOIN Album_Artist aa ON aa.album_id = al.id
-        LEFT JOIN Artist ar ON ar.id = aa.artist_id
-    """
-    pattern = f"%{search_text.strip()}%"
-    params = [pattern, pattern]
-    if artist_text.strip():
-        sql += """
-            WHERE EXISTS (
-                SELECT 1
-                FROM Album_Artist filter_aa
-                JOIN Artist filter_ar ON filter_ar.id = filter_aa.artist_id
-                WHERE filter_aa.album_id = al.id AND filter_ar.name LIKE %s
-            )
-        """
-        params.append(f"%{artist_text.strip()}%")
-    sql += """
-        GROUP BY al.id, al.title, al.first_release_date, al.first_release_date_precision
-        ORDER BY artist, al.title, al.id
-        LIMIT %s OFFSET %s
-    """
-    params.extend((limit, offset))
-    return sql, params
-
-
 OPTION_QUERIES = {
     "genres": """
         SELECT DISTINCT g.id, g.genre_name
@@ -318,4 +271,65 @@ LIBRARY_HISTORY = """
 DELETE_LIBRARY_INSTANCE = """
     DELETE FROM Library_Instance
     WHERE id = %s AND user_id = %s
+"""
+
+
+ALBUM_DETAIL = """
+    SELECT
+        al.id,
+        al.title,
+        al.primary_type,
+        al.first_release_date,
+        al.first_release_date_precision,
+        al.musicbrainz_id,
+        (
+            SELECT GROUP_CONCAT(DISTINCT ar.name ORDER BY ar.name SEPARATOR ', ')
+            FROM Album_Artist aa
+            JOIN Artist ar ON ar.id = aa.artist_id
+            WHERE aa.album_id = al.id
+        ) AS artists,
+        (
+            SELECT GROUP_CONCAT(DISTINCT g.genre_name ORDER BY g.genre_name SEPARATOR ', ')
+            FROM Genre_Album ga
+            JOIN Genre g ON g.id = ga.genre_id
+            WHERE ga.album_id = al.id
+        ) AS genres,
+        (SELECT ROUND(AVG(r.score), 2) FROM Rating r WHERE r.album_id = al.id)
+            AS average_rating,
+        (SELECT COUNT(*) FROM Rating r WHERE r.album_id = al.id) AS rating_count,
+        (SELECT COUNT(*) FROM Listening_Instance li WHERE li.album_id = al.id)
+            AS listen_count,
+        (SELECT COUNT(*) FROM Library_Instance lib WHERE lib.album_id = al.id)
+            AS library_count
+    FROM Album al
+    WHERE al.id = %s
+"""
+
+ALBUM_RELEASES = """
+    SELECT
+        rel.id,
+        rel.title,
+        rel.release_date,
+        rel.release_date_precision,
+        c.name AS country,
+        l.name AS label,
+        rel.musicbrainz_id
+    FROM `Release` rel
+    LEFT JOIN Country c ON c.id = rel.country_id
+    LEFT JOIN Label l ON l.id = rel.label_id
+    WHERE rel.album_id = %s
+    ORDER BY rel.release_date IS NULL, rel.release_date, rel.id
+"""
+
+# Parameters: (user_id, album_id) repeated for each of the four subqueries.
+USER_ALBUM_ACTIVITY = """
+    SELECT
+        (SELECT r.score FROM Rating r
+         WHERE r.user_id = %s AND r.album_id = %s) AS rating,
+        (SELECT COUNT(*) FROM Listening_Instance li
+         WHERE li.user_id = %s AND li.album_id = %s) AS listen_count,
+        (SELECT lib.is_favorite FROM Library_Instance lib
+         WHERE lib.user_id = %s AND lib.album_id = %s) AS is_favorite,
+        (SELECT COUNT(*) FROM Library_Instance lib
+         WHERE lib.user_id = %s AND lib.album_id = %s) AS in_library
 """
