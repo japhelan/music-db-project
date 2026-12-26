@@ -77,9 +77,16 @@ def render():
         st.session_state.setdefault(key, value)
     st.session_state.setdefault("browse_page", 1)
 
-    genres = {row["genre_name"]: row["id"] for row in data.get_options(OPTION_QUERIES["genres"])}
-    countries = {row["name"]: row["id"] for row in data.get_options(OPTION_QUERIES["countries"])}
-    labels = {row["name"]: row["id"] for row in data.get_options(OPTION_QUERIES["labels"])}
+    genres = {
+        row["genre_name"]: row["id"]
+        for row in data.get_options(OPTION_QUERIES["genres"])
+    }
+    countries = {
+        row["name"]: row["id"] for row in data.get_options(OPTION_QUERIES["countries"])
+    }
+    labels = {
+        row["name"]: row["id"] for row in data.get_options(OPTION_QUERIES["labels"])
+    }
 
     with st.expander("Search and filters", expanded=True):
         with st.form("album_filter_form", border=False):
@@ -89,14 +96,21 @@ def render():
                 placeholder="e.g. Revolver or The Beatles",
             )
             genre_column, country_column, label_column = st.columns(3)
-            genre_column.multiselect("Genres", options=sorted(genres), key="selected_genres")
+            genre_column.multiselect(
+                "Genres", options=sorted(genres), key="selected_genres"
+            )
             country_column.multiselect(
                 "Artist countries", options=sorted(countries), key="selected_countries"
             )
-            label_column.multiselect("Labels", options=sorted(labels), key="selected_labels")
+            label_column.multiselect(
+                "Labels", options=sorted(labels), key="selected_labels"
+            )
             year_column, rating_column = st.columns(2)
             year_column.slider(
-                "First release year", min_value=YEAR_MIN, max_value=YEAR_MAX, key="year_bounds"
+                "First release year",
+                min_value=YEAR_MIN,
+                max_value=YEAR_MAX,
+                key="year_bounds",
             )
             rating_column.slider(
                 "Minimum average rating", 0.0, 5.0, step=0.5, key="min_rating"
@@ -131,10 +145,18 @@ def render():
         else "**No albums**"
     )
     previous_column.button(
-        "Previous", disabled=page == 1, on_click=change_page, args=(-1,), width="stretch"
+        "Previous",
+        disabled=page == 1,
+        on_click=change_page,
+        args=(-1,),
+        width="stretch",
     )
     next_column.button(
-        "Next", disabled=len(rows) < PAGE_SIZE, on_click=change_page, args=(1,), width="stretch"
+        "Next",
+        disabled=len(rows) < PAGE_SIZE,
+        on_click=change_page,
+        args=(1,),
+        width="stretch",
     )
 
     if not rows:
@@ -143,7 +165,9 @@ def render():
 
     st.caption("Select a row to see the album's releases and record your activity.")
     # A new key per query clears the selection when the results change.
-    results_key = "results_" + hashlib.md5(repr((sql, params)).encode()).hexdigest()[:12]
+    results_key = (
+        "results_" + hashlib.md5(repr((sql, params)).encode()).hexdigest()[:12]
+    )
     event = st.dataframe(
         results_frame(rows),
         hide_index=True,
@@ -152,17 +176,19 @@ def render():
         on_select="rerun",
         selection_mode="single-row",
         column_config={
-            "album_id": st.column_config.NumberColumn("Album ID", width="small"),
             "title": st.column_config.TextColumn("Title", width="large"),
+            "artists": st.column_config.TextColumn("Artists"),
             "primary_type": st.column_config.TextColumn("Type", width="small"),
             "first_release_date": st.column_config.TextColumn("First released"),
             "release_count": st.column_config.NumberColumn("Releases", width="small"),
             "labels": st.column_config.TextColumn("Labels"),
-            "artists": st.column_config.TextColumn("Artists"),
             "countries": st.column_config.TextColumn("Artist countries"),
             "genres": st.column_config.TextColumn("Genres"),
-            "average_rating": st.column_config.NumberColumn("Average rating", format="%.2f"),
+            "average_rating": st.column_config.NumberColumn(
+                "Average rating", format="%.2f"
+            ),
             "listen_count": st.column_config.NumberColumn("Listens", width="small"),
+            "album_id": st.column_config.NumberColumn("Album ID", width="small"),
         },
     )
 
