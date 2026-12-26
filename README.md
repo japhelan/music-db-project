@@ -15,7 +15,7 @@ database, and generates synthetic listening history.
 - `notebooks/` - exploratory data notebooks
 - `database/` - MySQL schema and migrations
 - `queries/` - example SQL query workload
-- `interface/` - Streamlit app (search, filters, user and listening forms)
+- `interface/` - Streamlit app (pages for browsing albums, listening history, and the library; album detail with release list and listening/library forms)
 - `physical-design/` - indexing experiments: EXPLAIN output, benchmarks, and analysis
 - `tests/` - unit, DAG, and MySQL integration tests
 - `proposal/` - project proposal PDF
@@ -174,14 +174,25 @@ domain is reserved because the pipeline replaces users in that domain. Listening
 entries are limited to the signed-in user, while album-level counts and average
 ratings are shared. Signing out clears the app session.
 
-The app provides text search and filters for genre, country, label, release year,
-and average rating, plus forms to record listening instances. Listening history shows first-listen
-flags/dates and per-user listen counts; album search shows total listens.
-Search must be submitted, and the interface loads only the selected view.
-To choose an album for listening or library forms, search by title or artist;
-an optional artist filter and paging help narrow or browse the matches. Each
-album appears once, with its release count, labels, and first release date; the
-first release date and album IDs distinguish similarly named albums. Existing
+The app has three pages, listed in the sidebar:
+
+- **Browse** - text search (title or artist) and filters for genre, artist country,
+  label, first release year, and minimum average rating sit at the top of the page.
+  Filters apply when you press **Search**, and **Reset** clears them; they are kept
+  while you visit the other pages. Each album appears once, with its type, first
+  release date, release count, labels, artists, average rating, and total listens,
+  25 per page. **Select a row** to open the album's detail panel below the table.
+- **Album detail panel** - shows the album's artists, genres, rating and listen
+  statistics, and a table of its releases (date, country, label, and a MusicBrainz
+  link). It also holds the forms to **record a listen** (medium, date, optional
+  rating, first-listen flag) and to **add the album to your library** or update its
+  favorite flag. Your own rating, listen count, and library status are summarized
+  above the forms.
+- **My listening** and **My library** - your listening history (with first-listen
+  flags and dates, listen numbers, and ratings) and your library, where entries can
+  be removed.
+
+The first release date and album IDs distinguish similarly named albums. Existing
 accounts must be granted `SELECT` on `Release` as above.
 
 The app binds to localhost by default. **Do not expose it publicly as-is:**

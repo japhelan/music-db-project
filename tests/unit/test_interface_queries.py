@@ -1,6 +1,9 @@
 from interface.queries import (
+    ALBUM_DETAIL,
+    ALBUM_RELEASES,
     DELETE_LIBRARY_INSTANCE,
     LIBRARY_HISTORY,
+    USER_ALBUM_ACTIVITY,
     UPSERT_LIBRARY_INSTANCE,
     ALBUM_LISTENING_COUNT,
     INSERT_LISTENING_INSTANCE,
@@ -9,7 +12,6 @@ from interface.queries import (
     UPSERT_RATING,
     EXISTING_FIRST_LISTEN,
     MOVE_FIRST_LISTEN,
-    build_album_lookup_query,
     build_search_query,
 )
 
@@ -66,25 +68,11 @@ def test_search_returns_one_row_per_album_and_filters_labels_through_releases():
     assert "al.release_date" not in sql
 
 
-def test_album_lookup_is_limited_and_parameterized():
-    sql, params = build_album_lookup_query(
-        " blue ", limit=20, offset=40, artist_text=" Miles "
-    )
-
-    assert "UNION" in sql
-    assert "WHERE title LIKE %s" in sql
-    assert "WHERE ar.name LIKE %s" in sql
-    assert "filter_ar.name LIKE %s" in sql
-    assert "LIMIT %s OFFSET %s" in sql
-    assert "blue" not in sql
-    assert "Miles" not in sql
-    assert params == ["%blue%", "%blue%", "%Miles%", 20, 40]
-
-
-def test_album_lookup_without_artist_filter():
-    sql, params = build_album_lookup_query("Revolver")
-    assert "filter_ar.name LIKE %s" not in sql
-    assert params == ["%Revolver%", "%Revolver%", 50, 0]
+def test_album_detail_queries_are_parameterized_per_album_and_user():
+    assert ALBUM_DETAIL.count("%s") == 1
+    assert ALBUM_RELEASES.count("%s") == 1
+    assert "rel.album_id = %s" in ALBUM_RELEASES
+    assert USER_ALBUM_ACTIVITY.count("%s") == 8
 
 
 def test_listening_queries_are_parameterized():

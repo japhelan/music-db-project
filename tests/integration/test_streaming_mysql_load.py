@@ -7,7 +7,12 @@ import pytest
 
 from include.streaming_etl import load_chunk
 from interface.formatting import format_release_date
-from interface.queries import build_album_lookup_query, build_search_query
+from interface.queries import (
+    ALBUM_DETAIL,
+    ALBUM_RELEASES,
+    USER_ALBUM_ACTIVITY,
+    build_search_query,
+)
 
 
 def release(release_id, group_id=None, **fields):
@@ -213,7 +218,7 @@ def test_release_precision_is_loaded_updated_and_visible_in_search(mysql_engine,
         "SELECT release_date_precision FROM `Release` WHERE musicbrainz_id = 'precision-0'",
     ) == "day"
     with mysql_engine.connect() as conn:
-        for builder in (build_search_query, build_album_lookup_query):
+        for builder in (build_search_query,):
             sql, params = builder(search_text="Precision")
             results = conn.exec_driver_sql(sql, tuple(params)).mappings().all()
             assert {
@@ -222,6 +227,66 @@ def test_release_precision_is_loaded_updated_and_visible_in_search(mysql_engine,
                 )
                 for r in results
             } == {"2018", "2018-05", "2018-05-20", "date unknown"}
+
+
+@pytest.mark.integration
+def test_album_detail_queries_return_releases_and_user_activity(mysql_engine, tmp_path):
+    uk = release(
+        "detail-uk", "group-detail", title="Detail", date="1966-08-05", country="GB",
+        country_name="United Kingdom", labels=[{"id": "label-detail", "name": "Parlophone"}],
+        artist_credits=[{"artist": {"id": "artist-detail", "name": "Detail Artist"}}],
+        genres=["psychedelia", "rock"],
+    )
+    undated = release("detail-undated", "group-detail", date=None, country=None, labels=[])
+    load_chunk(mysql_engine, write_chunk(tmp_path / "detail.jsonl", [undated, uk]))
+
+    with mysql_engine.begin() as conn:
+        album_id = conn.exec_driver_sql(
+            "SELECT id FROM Album WHERE musicbrainz_id = 'group-detail'"
+        ).scalar_one()
+        conn.exec_driver_sql(
+            "INSERT INTO `User` (id, name, email) VALUES (900, 'Detail', 'detail@example.com'), "
+            "(901, 'Other', 'other@example.com')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO Rating (score, user_id, album_id, date_rated) VALUES "
+            "(4, 900, %s, '2026-01-01'), (2, 901, %s, '2026-01-01')",
+            (album_id, album_id),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO Listening_Instance (user_id, album_id, listened_at) VALUES "
+            "(900, %s, '2026-01-01'), (900, %s, '2026-01-02'), (901, %s, '2026-01-03')",
+            (album_id, album_id, album_id),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO Library_Instance (user_id, album_id, date_added, is_favorite) "
+            "VALUES (900, %s, '2026-01-01', TRUE)",
+            (album_id,),
+        )
+        detail = conn.exec_driver_sql(ALBUM_DETAIL, (album_id,)).mappings().one()
+        releases = conn.exec_driver_sql(ALBUM_RELEASES, (album_id,)).mappings().all()
+        mine = conn.exec_driver_sql(USER_ALBUM_ACTIVITY, (900, album_id) * 4).mappings().one()
+        theirs = conn.exec_driver_sql(USER_ALBUM_ACTIVITY, (901, album_id) * 4).mappings().one()
+        missing = conn.exec_driver_sql(ALBUM_DETAIL, (0,)).all()
+
+    # Artists and genres are the union across the album's releases.
+    assert detail["artists"] == "Artist, Detail Artist"
+    assert detail["genres"] == "psychedelia, rock"
+    assert (detail["primary_type"], detail["first_release_date"]) == ("Album", date(1966, 8, 5))
+    assert (float(detail["average_rating"]), detail["rating_count"]) == (3.0, 2)
+    assert (detail["listen_count"], detail["library_count"]) == (3, 1)
+    # Dated releases sort first; the undated one is kept rather than dropped.
+    assert [(r["musicbrainz_id"], r["country"], r["label"]) for r in releases] == [
+        ("detail-uk", "United Kingdom", "Parlophone"),
+        ("detail-undated", None, None),
+    ]
+    assert (mine["rating"], mine["listen_count"], mine["is_favorite"], mine["in_library"]) == (
+        4, 2, 1, 1,
+    )
+    assert (theirs["rating"], theirs["listen_count"], theirs["is_favorite"], theirs["in_library"]) == (
+        2, 1, None, 0,
+    )
+    assert missing == []
 
 
 @pytest.mark.integration
